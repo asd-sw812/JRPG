@@ -13,7 +13,9 @@ namespace SchoolRpg
         private int enemyIndex, partIndex;
         private bool resetConfirm;
         private string saveMessage = "";
-        private Transform map;
+        private Transform map, ground, markers;
+        private Camera viewCamera;
+        private bool? groundInside;
         private Vector2 scroll;
         private const string SaveKey = "school-jrpg-prototype-v1";
 
@@ -27,10 +29,10 @@ namespace SchoolRpg
 
         private void Awake()
         {
-            var camera = new GameObject("Prototype camera").AddComponent<Camera>();
-            camera.transform.position = new Vector3(5, 11, -8);
-            camera.transform.LookAt(new Vector3(5, 0, 3));
-            camera.orthographic = true; camera.orthographicSize = 6.9f;
+            var camera = viewCamera = new GameObject("Prototype camera").AddComponent<Camera>();
+            camera.transform.position = new Vector3(10, 20, -11);
+            camera.transform.LookAt(new Vector3(10, 0, 6));
+            camera.orthographic = true;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(.08f, .10f, .15f);
             camera.rect = new Rect(.38f, 0, .62f, 1);
@@ -39,41 +41,72 @@ namespace SchoolRpg
             light.transform.rotation = Quaternion.Euler(50, -25, 0);
             RenderSettings.ambientLight = Color.white * .46f;
             map = new GameObject("Geometry placeholders").transform;
+            ground = new GameObject("Ground and walls").transform;
+            ground.SetParent(map, false);
+            markers = new GameObject("Interactive markers").transform;
+            markers.SetParent(map, false);
             Redraw();
+        }
+
+        private void LateUpdate()
+        {
+            viewCamera.orthographicSize = Mathf.Max(7.6f, 11.2f / Mathf.Max(.15f, viewCamera.aspect));
         }
 
         private void Redraw()
         {
-            foreach (Transform child in map) Destroy(child.gameObject);
+            bool rebuild = groundInside != game.Inside;
+            if (rebuild)
+            {
+                Clear(ground);
+                groundInside = game.Inside;
+            }
+            Clear(markers);
             for (int z = 0; z < Campaign.Height; z++)
                 for (int x = 0; x < Campaign.Width; x++)
                 {
-                    bool wall = Campaign.Wall(x, z);
-                    Color shade = game.Inside ? new Color(.26f, .22f, .33f) : new Color(.45f, .48f, .51f);
-                    Block(x, z, -.12f, new Vector3(.98f, .18f, .98f), shade);
-                    if (wall) Block(x, z, .41f, new Vector3(.98f, 1, .98f), new Color(.35f, .35f, .42f));
+                    if (rebuild)
+                    {
+                        Color shade = !game.Inside ? new Color(.45f, .48f, .51f)
+                            : x < 7 ? new Color(.26f, .22f, .33f)
+                            : x < 13 ? new Color(.20f, .31f, .33f) : new Color(.33f, .21f, .26f);
+                        Block(ground, x, z, -.12f, new Vector3(.98f, .18f, .98f), shade);
+                        if (Campaign.Wall(x, z)) Block(ground, x, z, .41f, new Vector3(.98f, 1, .98f), new Color(.35f, .35f, .42f));
+                    }
                     if (!game.Inside) continue;
                     Place type = game.ObjectAt(x, z);
-                    if (type == Place.Nothing) continue;
                     Color c;
                     switch (type)
                     {
+                        case Place.Nothing: continue;
                         case Place.Ice: c = Color.cyan; break;
                         case Place.Stairs: c = game.CoreBroken ? Color.green : Color.gray; break;
                         case Place.Core: c = Color.magenta; break;
-                        case Place.Elite: c = new Color(1f, .48f, .10f); break;
+                        case Place.Elite: c = game.SwitchOn ? new Color(1f, .48f, .10f) : Color.gray; break;
+                        case Place.Breaker: c = game.SwitchOn ? Color.green : new Color(.93f, .85f, .65f); break;
+                        case Place.Relay: c = game.RelayOn ? Color.green : new Color(.93f, .85f, .65f); break;
+                        case Place.Gate: if (game.RelayOn) continue; c = Color.gray; break;
+                        case Place.Cache: c = new Color(.25f, .72f, .40f); break;
                         default: c = new Color(.85f, .17f, .21f); break;
                     }
-                    Block(x, z, .28f, new Vector3(.64f, .6f, .64f), c);
+                    Block(markers, x, z, .28f, new Vector3(.64f, .6f, .64f), c);
                 }
-            if (game.Inside) Block(2, 1, .16f, new Vector3(.44f, .34f, .44f), game.SwitchOn ? Color.green : new Color(.93f, .85f, .65f));
-            Block(game.X, game.Y, .42f, new Vector3(.45f, .85f, .45f), Color.yellow);
+            Block(markers, game.X, game.Y, .42f, new Vector3(.45f, .85f, .45f), Color.yellow);
         }
 
-        private void Block(int x, int z, float y, Vector3 scale, Color color)
+        private void Clear(Transform container)
+        {
+            foreach (Transform child in container)
+            {
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
+        }
+
+        private void Block(Transform layer, int x, int z, float y, Vector3 scale, Color color)
         {
             var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            block.transform.SetParent(map, false);
+            block.transform.SetParent(layer, false);
             block.transform.position = new Vector3(x, y, z);
             block.transform.localScale = scale;
             var properties = new MaterialPropertyBlock();
@@ -137,7 +170,12 @@ namespace SchoolRpg
         private void MapPanel()
         {
             GUILayout.Label("WASD / arrows: move. E: interact next to a marker.");
-            GUILayout.Label("Cream = breaker     Cyan = ice     Orange = elite");
+            GUILayout.Label("Floor 1 / " + game.Zone + "   |   " + (Campaign.ErosionEnd - game.Minute) + " min left");
+            GUILayout.Label(!game.SwitchOn ? "Goal: restore the west classroom breaker."
+                : !game.RelayOn ? "Goal: activate the science-wing relay. Archive elite is optional."
+                : !game.BossDefeated ? "Goal: find the boss in the deep east wing."
+                : !game.CoreBroken ? "Goal: destroy the core where the boss fell." : "Goal: use the east stairs.");
+            GUILayout.Label("Cream = breaker or relay   Cyan = ice   Orange = elite");
             GUILayout.Label("Red = enemy / boss     Magenta = core     Green = exit");
             GUILayout.Label("North is toward the top of the view.");
             GUILayout.BeginHorizontal();
@@ -151,6 +189,8 @@ namespace SchoolRpg
         private void LifePanel()
         {
             if (game.Period == Period.Morning) Button(game.Weekend ? "Start weekend (free)" : "Attend class (free)", game.Attend);
+            if (game.Period == Period.School) Button("16:00 / Enter erosion", game.StartErosion);
+            if (game.Period == Period.Night) Button("Sleep / Next day", game.NextDay);
             if (game.Period == Period.School || game.Period == Period.Night)
             {
                 GUILayout.BeginHorizontal();
@@ -158,21 +198,27 @@ namespace SchoolRpg
                 Button("Train [2]", () => game.Spend(SchoolAction.Train));
                 if (game.Weekend) Button("Work [2]", () => game.Spend(SchoolAction.Work));
                 GUILayout.EndHorizontal();
-                for (int i = 0; i < 3; i++)
+                GUILayout.Label("Party " + (1 + game.ActiveCount) + "/4 | Today: " +
+                    string.Join(", ", Campaign.Names.Where((_, i) => game.AvailableToday(i))));
+                for (int i = 0; i < Campaign.CompanionCount; i++)
                 {
                     int index = i;
+                    GUILayout.Label(Campaign.Names[i] + " / " + Campaign.Roles[i] + "   Bond " + game.Bonds[i] + "   " + game.Availability(i));
                     GUILayout.BeginHorizontal();
-                    Button("Bond " + Campaign.Names[i] + " [" + game.Bonds[i] + "]", () => game.Spend(SchoolAction.Social, index));
-                    if (game.Bonds[i] >= 2)
+                    GUI.enabled = game.CanSocialize(i);
+                    Button("Meet [1 AP]", () => game.Spend(SchoolAction.Social, index));
+                    GUI.enabled = true;
+                    if (game.Bonds[i] >= Campaign.RecruitBond)
                     {
+                        GUI.enabled = !game.Jobs[i] && (game.Party[i] || game.ActiveCount < Campaign.MaxActive);
                         Button(game.Party[i] ? "Bench" : "Bring", () => game.ToggleParty(index));
+                        GUI.enabled = !game.Jobs[i];
                         if (!game.Party[i]) Button(game.Jobs[i] ? "On quest" : "Quest", () => game.Dispatch(index));
+                        GUI.enabled = true;
                     }
                     GUILayout.EndHorizontal();
                 }
             }
-            if (game.Period == Period.School) Button("16:00 / Enter erosion", game.StartErosion);
-            if (game.Period == Period.Night) Button("Sleep / Next day", game.NextDay);
             GUILayout.Space(10);
             GUILayout.Label("Growth: " + game.StatPoints + " stat points");
             if (game.StatPoints > 0) Button("Invest in strength", game.Upgrade);
@@ -244,6 +290,8 @@ namespace SchoolRpg
             catch (Exception e) { saveMessage = "Save failed: " + e.Message; }
         }
 
+        private static bool RosterLength(int length) { return length == 3 || length == Campaign.CompanionCount; }
+
         private void Load()
         {
             try
@@ -251,11 +299,11 @@ namespace SchoolRpg
                 if (!PlayerPrefs.HasKey(SaveKey)) { saveMessage = "No save found."; return; }
                 var saved = JsonUtility.FromJson<Campaign>(PlayerPrefs.GetString(SaveKey));
                 if (saved == null || saved.Day < 1 || saved.Day > Campaign.Days || saved.Inside || saved.Pending != Encounter.None
-                    || saved.Bonds == null || saved.Bonds.Length != 3 || saved.Links == null || saved.Links.Length != 3
-                    || saved.ReserveXp == null || saved.ReserveXp.Length != 3 || saved.Contracts == null || saved.Contracts.Length != 3
-                    || saved.Jobs == null || saved.Jobs.Length != 3 || saved.Party == null || saved.Party.Length != 3)
+                    || saved.Bonds == null || !RosterLength(saved.Bonds.Length) || saved.Links == null || saved.Links.Length != 3
+                    || saved.ReserveXp == null || !RosterLength(saved.ReserveXp.Length) || saved.Contracts == null || saved.Contracts.Length != 3
+                    || saved.Jobs == null || !RosterLength(saved.Jobs.Length) || saved.Party == null || !RosterLength(saved.Party.Length))
                 { saveMessage = "Unrecognized save."; return; }
-                game = saved; saveMessage = "Loaded."; Redraw();
+                saved.UpgradeSave(); game = saved; saveMessage = "Loaded."; Redraw();
             }
             catch (Exception e) { saveMessage = "Load failed: " + e.Message; }
         }

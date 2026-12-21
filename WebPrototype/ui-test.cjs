@@ -16,21 +16,47 @@ const sandbox={
  confirm:()=>true
 };
 vm.createContext(sandbox);
-for(const file of ['game.js','ui.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),sandbox,{filename:file});
-function click(key){const t=fixed.view.querySelectorAll('button').find(x=>x.dataset.control===key);assert(t,'missing button '+key);assert(!t.disabled,'disabled button '+key);t.onclick();}
-function state(){return vm.runInContext('JSON.stringify(s)',sandbox);}
-function get(){return JSON.parse(state());}
+if(process.argv[2]){
+ const html=fs.readFileSync(process.argv[2],'utf8');
+ assert(!/<script src=/.test(html));
+ const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+ assert.equal(scripts.length,2);assert.match(html,/<style>/);
+ for(const [,src] of scripts)vm.runInContext(src,sandbox);
+} else for(const file of ['game.js','ui.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),sandbox,{filename:file});
+const G=require('./game.js');
+function find(key){const t=fixed.view.querySelectorAll('button').find(x=>x.dataset.control===key);assert(t,'missing button '+key);return t;}
+function click(key){const t=find(key);assert(!t.disabled,'disabled button '+key);t.onclick();}
+function get(){return JSON.parse(vm.runInContext('JSON.stringify(s)',sandbox));}
 function key(k){let blocked=false;listeners.keydown({key:k,preventDefault(){blocked=true;}});assert(blocked);}
-assert.match(fixed.status.textContent,/4 AP/);
-click('bond0');click('bond0');assert(get().party[0]);
-fixed.save.onclick();click('enter');click('right');key('d');click('right');assert.equal(get().x,4);
-key('e');assert(get().ice);assert.equal(get().minutes,970);
-click('right');click('right');click('right');click('right');click('right');
-assert.equal(get().phase,'battle');
+function travel(mark,near=false){
+ const s=get(), y=G.MAP.findIndex(row=>row.includes(mark)), x=G.MAP[y].indexOf(mark);
+ const q=[[s.x,s.y,[]]], seen=new Set(), dirs=[[1,0,'right'],[-1,0,'left'],[0,1,'down'],[0,-1,'up']];
+ while(q.length){
+   const [X,Y,steps]=q.shift(), k=X+','+Y;
+   if(seen.has(k))continue;seen.add(k);
+   if(Math.abs(X-x)+Math.abs(Y-y)<=(near?1:0)){for(const step of steps)click(step);return [x,y];}
+   for(const [dx,dy,d] of dirs){
+     const X1=X+dx,Y1=Y+dy,t=G.at(X1,Y1);
+     if(t!=='#'&&!G.closed(s,t)&&(!G.FOES[t]||G.cleared(s,t)||t===mark))q.push([X1,Y1,[...steps,d]]);
+   }
+ }
+ assert.fail('not reachable '+mark);
+}
+function interact(mark){const [x,y]=travel(mark,true);click('cell'+x+'_'+y);}
+assert.match(fixed.status.textContent,/\(일\).*4 AP/);
+assert(find('bond1').disabled);
+click('bond0');assert(find('bond0').disabled);click('enter');click('exit');click('next');
+assert.match(fixed.status.textContent,/\(월\).*4 AP/);
+assert(!find('bond1').disabled);
+click('bond0');assert(get().party[0]);
+fixed.save.onclick();click('enter');click('right');key('d');assert.equal(get().x,3);
+travel('i',true);key('e');assert(get().ice);assert.equal(get().minutes,970);
+interact('j');assert(get().relay);interact('v');assert(get().seal);
+travel('b');assert.equal(get().phase,'battle');assert(fixed.save.disabled);
 let last=0;
 while(get().phase==='battle'&&last++<20)click('attack불');
 assert(get().boss);
-click('right');click('interact');assert(get().core);
-click('right');click('down');click('down');assert(get().complete);
-fixed.load.onclick();assert.equal(get().phase,'day');assert.equal(get().ap,2);
-console.log('PASS mock DOM: render → save → touch-button and keyboard handlers → melt → battle → core → stairs → reload');
+interact('c');assert(get().core);
+travel('t');assert(get().complete);
+fixed.load.onclick();assert.equal(get().phase,'day');assert.equal(get().ap,3);
+console.log('PASS '+(process.argv[2]?'standalone HTML / ':'')+'mock DOM: schedules → save → touch-button and keyboard movement → two gates → battle → stairs → reload');

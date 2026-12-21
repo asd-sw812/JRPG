@@ -16,12 +16,26 @@ static class Tests
         var g = new Campaign();
         Check(g.Attend() && g.AP == 4 && g.ClassTaken, "free weekday classes");
         Check(!g.Spend(SchoolAction.Work), "weekday job not offered");
-        Check(g.Spend(SchoolAction.Social, 0) && g.Spend(SchoolAction.Social, 0) && g.Party[0], "recruit Ember");
-        Check(g.Spend(SchoolAction.Train) && g.AP == 0 && !g.Spend(SchoolAction.Study), "AP cap");
+        Check(Campaign.Names.Length == 9, "nine companions plus leader");
+        Check(g.AvailableToday(0) && !g.AvailableToday(1), "Monday roster");
+        Check(!g.Spend(SchoolAction.Social, 1) && g.AP == 4, "absent companion spends no AP");
+        Check(g.Spend(SchoolAction.Social, 0) && !g.Spend(SchoolAction.Social, 0) && g.AP == 3, "one meeting per day");
+        Check(g.Spend(SchoolAction.Train) && g.Spend(SchoolAction.Study) && g.AP == 0 && !g.Spend(SchoolAction.Study), "AP cap");
         Check(g.StartErosion() && g.Minute == 960, "erosion start");
-        Check(g.Move(0, -1) && g.Move(0, -1) && g.Interact() && g.SwitchOn, "breaker");
-        Check(g.Move(1, 0) && g.Move(1, 0) && g.Move(1, 0) && g.Move(1, 0) && g.Move(1, 0) && g.Move(1, 0), "north route");
-        Check(g.Pending == Encounter.Elite, "contact starts elite");
+        g.Leave(); g.NextDay(); g.Attend();
+        Check(!g.AvailableToday(0) && g.AvailableToday(1), "Tuesday roster rotates");
+        g.StartErosion(); g.Leave(); g.NextDay(); g.Attend();
+        Check(g.Spend(SchoolAction.Social, 0) && g.Party[0], "Ember recruited at second available day");
+        Check(g.StartErosion(), "begin expedition");
+        Check(g.Move(1, 0) && g.Move(1, 0) && g.Move(1, 0) && g.Pending == Encounter.Scout, "early ordinary battle");
+        var scout = new Battle(g, g.Pending);
+        Win(scout); g.Resolve(true);
+        Go(g, 3, 8);
+        Check(g.Interact() && g.SwitchOn, "west breaker stage");
+        Go(g, 6, 3);
+        Check(g.Interact() && g.IceOpen && g.Move(1, 0), "optional Ember shortcut");
+        Go(g, 11, 10);
+        Check(g.Pending == Encounter.Elite, "optional archive elite after breaker");
         var elite = new Battle(g, g.Pending);
         var foe = elite.Enemies[0];
         Check(elite.Use(Skill.Elemental, foe, PartKind.Arm) && elite.BonusUsed && foe.Broken(PartKind.Arm), "weakness / arm break");
@@ -33,31 +47,55 @@ static class Tests
         Check(g.MakeContract(0) && g.MakeContract(1) && g.MakeContract(2), "multiple contracts");
         for (int i = 0; i < 5; i++) Check(g.Invest(0), "link investment");
         Check(g.Links[0] == 5 && g.Essence == 1 && g.Upgrade(), "threshold / shared pool / stat point");
-        Check(g.Move(0, 1) && g.Move(0, 1) && g.Move(-1, 0) && g.Interact() && g.IceOpen, "optional companion shortcut");
-        Check(g.Move(1, 0) && g.Move(1, 0) && g.Pending == Encounter.FloorBoss, "boss door");
+        g.Leave(); g.NextDay(); g.Attend(); g.StartErosion();
+        Check(g.EliteDefeated && g.SwitchOn && g.IceOpen && !g.ScoutDefeated, "keep first expedition progress");
+        Go(g, 12, 5);
+        Check(!g.Move(1, 0), "gate closed before relay");
+        Go(g, 11, 6);
+        Check(g.Interact() && g.RelayOn, "relay opens east wing");
+        Go(g, 18, 8);
+        Check(g.Pending == Encounter.FloorBoss, "deep boss");
         var boss = new Battle(g, g.Pending);
         Check(boss.FlameReady, "contract skill unlock");
         Win(boss);
         g.Resolve(boss.Victory);
         Check(g.BossDefeated && g.Interact() && g.CoreBroken, "boss then core");
         Check(g.Interact() && g.Cleared && g.Period == Period.Night, "stairs complete the floor sample");
-        Check(g.NextDay() && g.Day == 2 && g.AP == 4 && g.SwitchOn && g.IceOpen && g.BossDefeated && g.CoreBroken, "day reset / persistent puzzle");
+        Check(g.NextDay() && g.Day == 5 && g.AP == 4 && g.SwitchOn && g.RelayOn && g.IceOpen && g.BossDefeated && g.CoreBroken, "day reset / persistent puzzle");
         var solo = new Campaign();
         solo.Attend(); solo.StartErosion();
-        solo.Move(1, 0); solo.Move(1, 0);
+        Go(solo, 4, 3);
         Check(solo.Pending == Encounter.Scout, "regular encounter");
         var regular = new Battle(solo, solo.Pending);
         Check(regular.Enemies.Count == 2, "multiple enemies");
         Win(regular);
         solo.Resolve(regular.Victory);
-        Check(solo.Move(1, 0) && !solo.Interact() && !solo.IceOpen && !solo.Move(1, 0), "ice still blocked without companion");
-        Check(solo.Move(0, -1) && solo.Move(0, -1) && solo.Move(1, 0), "solo detour allowed");
+        Go(solo, 6, 3);
+        Check(!solo.Interact() && !solo.IceOpen && !solo.Move(1, 0), "ice blocked without companion");
+        Go(solo, 9, 10);
+        Check(!solo.IceOpen && solo.Pending == Encounter.None, "solo detour");
+        Go(solo, 11, 9);
+        Check(!solo.Move(0, 1), "elite locked before breaker");
+        Go(solo, 11, 6);
+        Check(!solo.Interact() && !solo.RelayOn, "relay requires breaker");
+        Go(solo, 10, 5);
+        Check(solo.Pending == Encounter.Patrol && new Battle(solo, solo.Pending).Enemies[0].Name == "Glass Hound", "second regular encounter differs");
+        solo.Resolve(true);
         solo.Minute = 1198;
         Check(!solo.Move(1, 0) && solo.Minute == 1200 && !solo.Inside && solo.Period == Period.Night, "20:00 forced return");
-        Check(solo.NextDay() && !solo.ScoutDefeated, "regular enemy respawn");
-        var soloBoss = new Battle(new Campaign(), Encounter.FloorBoss);
+        Check(solo.NextDay() && !solo.ScoutDefeated && !solo.PatrolDefeated, "regular enemies respawn");
+        var bypass = new Campaign();
+        bypass.Attend(); bypass.StartErosion();
+        Go(bypass, 3, 8);
+        Check(bypass.Interact(), "solo breaker");
+        Go(bypass, 11, 6);
+        Check(bypass.Interact(), "solo relay");
+        Go(bypass, 18, 8);
+        var soloBoss = new Battle(bypass, bypass.Pending);
         Win(soloBoss);
-        Check(soloBoss.Victory, "boss possible without a companion");
+        bypass.Resolve(soloBoss.Victory);
+        Check(bypass.Interact() && bypass.Interact() && bypass.Cleared && !bypass.EliteDefeated && !bypass.IceOpen,
+            "solo route beats entire map without elite or shortcut");
         Check(Math.Abs(Battle.ActionValue(10000, 100) - 100) < .001 &&
             Math.Abs(Battle.ActionValue(10000, 200) - 50) < .001, "AV speed scaling");
         var a = new Fighter("Guard test", false, 100, 20, 100, 2, 2, Element.Spark);
@@ -73,7 +111,42 @@ static class Tests
         Check(roster.Dispatch(2) && !roster.ToggleParty(2), "reserve quest occupies companion");
         roster.StartErosion(); roster.Leave(); roster.NextDay();
         Check(roster.ReserveXp[2] == 15 && !roster.Jobs[2], "reserve quest payout");
+        var full = new Campaign { Bonds = Enumerable.Repeat(2, 9).ToArray() };
+        Check(full.ToggleParty(0) && full.ToggleParty(3) && full.ToggleParty(8) && !full.ToggleParty(1), "max four with leader");
+        Check(new Battle(full, Encounter.Scout).Allies.Count == 4 && full.ToggleParty(8) && full.ToggleParty(1), "new roster enters battle");
+        var old = new Campaign { Bonds = new[] { 2, 1, 0 }, ReserveXp = new[] { 11, 0, 0 },
+            Party = new[] { true, false, false }, Jobs = new bool[3], LastSocialDay = null, BossDefeated = true };
+        old.UpgradeSave();
+        Check(old.Party.Length == 9 && old.Party[0] && old.ReserveXp[0] == 11 && old.RelayOn && old.LastSocialDay.Length == 9, "old save upgraded");
         Console.WriteLine("Passed " + checks + " checks.");
+    }
+
+    // Use legal adjacent moves; avoid incidental encounters until explicitly requested.
+    static void Go(Campaign g, int x, int y)
+    {
+        var queue = new System.Collections.Generic.Queue<(int x, int y, string steps)>();
+        var seen = new System.Collections.Generic.HashSet<(int, int)> { (g.X, g.Y) };
+        queue.Enqueue((g.X, g.Y, ""));
+        int[] dx = { 1, -1, 0, 0 }, dy = { 0, 0, 1, -1 };
+        while (queue.Count > 0)
+        {
+            var n = queue.Dequeue();
+            if (n.x == x && n.y == y)
+            {
+                foreach (var c in n.steps) Check(g.Move(dx[c - '0'], dy[c - '0']), "legal path step to " + x + "," + y);
+                return;
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                int xx = n.x + dx[i], yy = n.y + dy[i];
+                if (Campaign.Wall(xx, yy) || !seen.Add((xx, yy))) continue;
+                var o = g.ObjectAt(xx, yy);
+                if (o == Place.Ice || o == Place.Gate && !g.RelayOn || o == Place.Stairs && !g.CoreBroken) continue;
+                if ((xx != x || yy != y) && (o == Place.Scout || o == Place.Patrol || o == Place.Elite || o == Place.FloorBoss)) continue;
+                queue.Enqueue((xx, yy, n.steps + (char)('0' + i)));
+            }
+        }
+        throw new Exception("Unreachable: " + x + "," + y);
     }
 
     static void Win(Battle b)

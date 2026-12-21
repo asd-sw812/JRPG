@@ -70,17 +70,26 @@ namespace SchoolRpg
             _shelter = campaign.Links[2] >= 5;
             int levelBonus = campaign.Level - 1;
             Allies.Add(new Fighter("Leader", false, 120 + levelBonus * 10, 30 + campaign.Strength * 3 + levelBonus * 2, 110, 6, 5, Element.Spark));
-            for (int i = 0; i < 3; i++)
-                if (campaign.Party[i] && campaign.Bonds[i] >= 2)
-                    Allies.Add(new Fighter(Campaign.Names[i], false, 85 + campaign.ReserveXp[i] / 6,
-                        21 + campaign.ReserveXp[i] / 15, 98 + i * 6, 5, 6,
-                        i == 0 ? Element.Fire : i == 1 ? Element.Frost : Element.Spark));
-            _team = Enumerable.Range(0, 3).Any(i => campaign.Party[i] && campaign.Bonds[i] >= 3);
+            var elements = new[] { Element.Fire, Element.Frost, Element.Spark, Element.Spark, Element.Physical,
+                Element.Frost, Element.Fire, Element.Physical, Element.Spark };
+            var hp = new[] { 85, 99, 87, 76, 112, 81, 79, 91, 101 };
+            var atk = new[] { 21, 19, 24, 19, 20, 25, 21, 24, 18 };
+            var spd = new[] { 98, 104, 110, 120, 91, 99, 115, 108, 95 };
+            var armor = new[] { 5, 8, 5, 4, 9, 4, 5, 6, 8 };
+            for (int i = 0; i < Campaign.CompanionCount && Allies.Count <= Campaign.MaxActive; i++)
+                if (campaign.Party[i] && campaign.Bonds[i] >= Campaign.RecruitBond)
+                    Allies.Add(new Fighter(Campaign.Names[i], false, hp[i] + campaign.ReserveXp[i] / 6,
+                        atk[i] + campaign.ReserveXp[i] / 15, spd[i], armor[i], 6, elements[i]));
+            _team = Enumerable.Range(0, Campaign.CompanionCount).Any(i => campaign.Party[i] && campaign.Bonds[i] >= 3);
             switch (encounter)
             {
                 case Encounter.Scout:
                     Enemies.Add(Foe("Shade", 46, 14, 90, Element.Spark, false));
                     Enemies.Add(Foe("Wisp", 34, 12, 85, Element.Frost, false));
+                    break;
+                case Encounter.Patrol:
+                    Enemies.Add(Foe("Glass Hound", 51, 15, 99, Element.Fire, false));
+                    Enemies.Add(Foe("Lab Wisp", 34, 13, 88, Element.Frost, false));
                     break;
                 case Encounter.Elite: Enemies.Add(Foe("Archive Sentinel", 108, 23, 100, Element.Spark, true)); break;
                 case Encounter.FloorBoss: Enemies.Add(Foe("Hall Keeper", 162, 30, 105, Element.Fire, true)); break;

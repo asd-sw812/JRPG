@@ -24,14 +24,20 @@ function day(){
  button(bar,'스탯 포인트로 공격 +1',()=>G.stat(s),s.points===0,'','stat');
  add(d,'p','학업 '+s.study+' · 체력 '+s.fitness+' · '+s.money.toLocaleString('ko-KR')+'원 · 미사용 스탯 포인트 '+s.points);
  const allies=panel(view,'동료 / 인연');
- add(allies,'p','인연 2: 영입. 인연 3: 주인공과 합동기. 대기 중인 동료도 경험치를 얻습니다.','sub');
+ add(allies,'p','오늘 교류 가능 '+s.bonds.filter((_,i)=>G.present(s,i)&&!s.metToday[i]).length+'명 · 파티 '+(G.partyCount(s)+1)+'/4 · 전체 '+G.ALLIES.length+'명','goal');
+ add(allies,'p','동료마다 만나는 요일이 다릅니다. 하루에 한 번씩 교류, 인연 2에 영입, 인연 3에 합동기 해금.','sub');
+ const grid=add(allies,'div',undefined,'roster');
+ add(grid,'p','주인공 · 고정 편성','hero');
  s.bonds.forEach((bond,i)=>{
-   const item=add(allies,'div',undefined,'card'), a=G.ALLIES[i+1], status=s.missions[i]?'의뢰 중':s.party[i]?'전투 편성':s.recruited[i]?'대기':'미영입';
+   const item=add(grid,'div',undefined,'card ally'), a=G.ALLIES[i+1], status=s.missions[i]?'의뢰 중':s.party[i]?'전투 편성':s.recruited[i]?'대기':'미영입';
    add(item,'strong',a.name+' · 인연 '+bond+' · '+status+(s.recruited[i]?' · XP '+s.allyXp[i]:''));
+   add(item,'p',a.role+' · '+a.days.map(d=>['일','월','화','수','목','금','토'][d]).join('·'),'sub');
+   const today=G.present(s,i), met=s.metToday[i];
+   add(item,'p',met?'오늘 교류 완료':today?'오늘 교류 가능':'부재 · 다음 '+G.nextVisit(s,i),today&&!met?'ready':'sub');
    const controls=add(item,'div',undefined,'buttons');
-   button(controls,'교류 (1 AP)',()=>G.activity(s,'bond',i),s.ap<1,'','bond'+i);
+   button(controls,'교류 (1 AP)',()=>G.activity(s,'bond',i),s.ap<1||!today||met,'','bond'+i);
    if(s.recruited[i]){
-     button(controls,s.party[i]?'편성 해제':'편성',()=>G.toggleParty(s,i),s.missions[i],'','party'+i);
+     button(controls,s.party[i]?'편성 해제':'편성',()=>G.toggleParty(s,i),s.missions[i]||!s.party[i]&&G.partyCount(s)>=G.MAX_ACTIVE,'','party'+i);
      if(!s.party[i])button(controls,'다음 날 완료 의뢰',()=>G.dispatch(s,i),s.missions[i],'','job'+i);
    }
  });
@@ -44,46 +50,47 @@ function day(){
  });
  button(view,'16:00 침식 진입',()=>G.enter(s),false,'lead','enter');
 }
-const mapSymbol={f:'보물',e:'엘리트',i:'얼음',b:'보스',c:'핵',r:'전원',d:'문',n:'적',t:'계단',s:'입구','.':'·'};
+const mapSymbol={f:'보물',e:'정예',i:'얼음',b:'보스',c:'핵',r:'전원',d:'문',n:'적',m:'적',o:'적',t:'계단',s:'입구',j:'단말',q:'문',g:'문',v:'장치',h:'문','.':'·'};
 function visible(t){
- if(t==='c'&&!s.boss)return '.';
+ if(t==='c'&&!s.boss||t==='e'&&!s.relay||t==='b'&&!s.seal)return '.';
  return t;
 }
-function cleared(t){
- return (t==='n'&&s.normal)||(t==='e'&&s.elite)||(t==='b'&&s.boss)||(t==='c'&&s.core)||(t==='f'&&s.treasure);
-}
-function closed(t){return (t==='i'&&!s.ice)||(t==='d'&&!s.power)||(t==='t'&&!s.core);}
 function cell(x,y){
  const d=Math.abs(s.x-x)+Math.abs(s.y-y);
- const t=G.at(x,y), canWalk=!closed(t);
+ const t=G.at(x,y), canWalk=!G.closed(s,t);
  if(d>1)return;
- if(t==='r'||t==='f'||t==='c'||(d===1&&!canWalk))G.interact(s,x,y);
+ if('rfjvc'.includes(t)||(d===1&&!canWalk))G.interact(s,x,y);
  else if(d===1&&canWalk)G.walk(s,x-s.x,y-s.y);
 }
 function actNearby(){
- const rank=s.party[0]?['c','i','r','f','d','t']:['c','r','i','f','d','t'];
+ const rank=s.party[0]?['c','i','v','j','r','f','d','g','q','h','t']:['c','v','j','r','i','f','d','g','q','h','t'];
  const options=[[s.x,s.y],[s.x-1,s.y],[s.x+1,s.y],[s.x,s.y-1],[s.x,s.y+1]]
-  .map(([x,y])=>({x,y,t:G.at(x,y)})).filter(p=>rank.includes(p.t)&&!cleared(p.t)&&!(p.t==='i'&&s.ice)&&!(p.t==='d'&&s.power))
+  .map(([x,y])=>({x,y,t:G.at(x,y)})).filter(p=>rank.includes(p.t)&&!G.cleared(s,p.t)&&(!'idgqht'.includes(p.t)||G.closed(s,p.t)))
   .sort((a,b)=>rank.indexOf(a.t)-rank.indexOf(b.t));
  if(options.length)G.interact(s,options[0].x,options[0].y);
  else s.message='근처에 조사할 물건이 없습니다.';
 }
 function field(){
- const p=panel(view,'침식 · 본관 1층');
- add(p,'p',s.core?'남쪽 계단으로 이동하세요.':s.boss?'보스 뒤편의 핵을 조사하세요.':'배전판을 조사해 남쪽 문을 열거나, 화염 동료로 얼음을 녹이세요. 오른쪽 보스 뒤에 핵이 있습니다.','goal');
+ const p=panel(view,'침식 · 본관 1층 / '+G.area(s.x,s.y));
+ const step=s.core?'남쪽의 2층 계단으로 이동하세요.':s.boss?'보스 뒤편의 핵을 조사하세요.':s.seal?'심층 구역에서 층 보스를 찾으세요.':s.relay?'동관으로 이동해 격리 장치를 조사하세요. 과학관 북쪽의 엘리트는 선택 목표입니다.':s.power||s.ice?'중앙 과학실의 제어 단말을 조사하세요.':'서쪽 배전판이나 화염 동료의 해빙으로 중앙에 진입하세요.';
+ add(p,'p',step,'goal');
  add(p,'p','WASD / 방향키 이동 · E 조사 · 터치: 화살표 또는 인접 칸 · 정지 중 시간 소모 없음','sub');
- const m=add(p,'div',undefined,'map');
- for(const [y,row] of G.MAP.entries())for(const [x,t] of [...row].entries()){
-   if(t==='#'){add(m,'span',undefined,'wall');continue;}
-   const you=x===s.x&&y===s.y, g=visible(t);
-   const cls=you?'player':closed(t)?'locked':g!=='.'&&!cleared(t)?'special':'';
-   const b=button(m,you?'나':cleared(t)?'✓':mapSymbol[g],()=>cell(x,y),Math.abs(s.x-x)+Math.abs(s.y-y)>1,cls,'cell'+x+'_'+y);
-   b.setAttribute('aria-label',(you?'현재 위치, ':'')+(G.MARKS[g]||'빈 칸')+' '+x+', '+y);
- }
- const pad=add(p,'div',undefined,'pad');
+ const toolbar=add(p,'div',undefined,'field-tools');
+ const pad=add(toolbar,'div',undefined,'pad');
  add(pad,'span');button(pad,'↑',()=>G.walk(s,0,-1),false,'','up');add(pad,'span');
  button(pad,'←',()=>G.walk(s,-1,0),false,'','left');button(pad,'조사',actNearby,false,'','interact');button(pad,'→',()=>G.walk(s,1,0),false,'','right');
  add(pad,'span');button(pad,'↓',()=>G.walk(s,0,1),false,'','down');
+ add(toolbar,'p','서쪽 복도 → 중앙 과학실 → 동관 → 심층 구역. 지도는 플레이어를 따라 이동합니다.','sub');
+ const m=add(p,'div',undefined,'map');
+ const span=13, start=Math.min(Math.max(s.x-6,0),G.MAP[0].length-span);
+ for(const [y,row] of G.MAP.entries())for(let x=start;x<start+span;x++){
+   const t=row[x];
+   if(t==='#'){add(m,'span',undefined,'wall');continue;}
+   const you=x===s.x&&y===s.y, g=visible(t);
+   const done=G.cleared(s,t), cls=you?'player':G.closed(s,t)?'locked':g!=='.'&&!done?'special':'';
+   const b=button(m,you?'나':done?'✓':mapSymbol[g],()=>cell(x,y),Math.abs(s.x-x)+Math.abs(s.y-y)>1,cls,'cell'+x+'_'+y);
+   b.setAttribute('aria-label',(you?'현재 위치, ':'')+(G.MARKS[g]||'빈 칸')+' '+x+', '+y);
+ }
  button(view,'오늘 탐험 종료',()=>G.returnNight(s,'거점으로 복귀했습니다. 탐험 기록은 유지됩니다.'),false,'','exit');
 }
 function battle(){
@@ -99,7 +106,7 @@ function battle(){
  sel.value=target;sel.onchange=()=>{target=Number(sel.value);};
  add(p,'h2',(a?.name||'적')+(b.extra?' · 추가 행동':' · 행동'));
  const bar=add(p,'div',undefined,'buttons');
- for(const [label,key,show] of [['공격','공격',true],['화염','불',a&&[0,1].includes(a.id)],['전격','번개',a&&(a.id===3||(a.id===0&&s.connections[0]>=5))],['강타','강타',a?.id===0&&s.connections[1]>=5],['회복','치유',a?.id===0&&s.connections[2]>=5],['합동기','합동',a?.id===0&&s.party.some((v,i)=>v&&s.bonds[i]>=3)],['머리 방어','머리',true],['몸통 방어','몸통 방어',true]]){
+ for(const [label,key,show] of [['공격','공격',true],['화염','불',a?.skill==='불'],['전격','번개',a&&(a.skill==='번개'||a.id===0&&s.connections[0]>=5)],['강타','강타',a&&(a.skill==='강타'||a.id===0&&s.connections[1]>=5)],['회복','치유',a&&(a.skill==='치유'||a.id===0&&s.connections[2]>=5)],['합동기','합동',a?.id===0&&s.party.some((v,i)=>v&&s.bonds[i]>=3)],['머리 방어','머리',true],['몸통 방어','몸통 방어',true]]){
    if(show)button(bar,label,()=>G.attack(s,key,target),!a,'','attack'+key);
  }
  const log=add(p,'ul',undefined,'log');b.log.slice(-6).reverse().forEach(x=>add(log,'li',x));
@@ -111,7 +118,7 @@ function night(){
 }
 function render(focus){
  const day=G.date(s);
- $('status').textContent=(day.getUTCMonth()+1)+'월 '+day.getUTCDate()+'일 · '+(s.day+1)+'일차 · '+(s.phase==='day'?'일상 · '+s.ap+' AP':s.phase==='night'?'야간':s.phase==='ended'?'종료':G.timestamp(s))+' · Lv. '+G.lvl(s)+' · XP '+s.xp;
+ $('status').textContent=(day.getUTCMonth()+1)+'월 '+day.getUTCDate()+'일 ('+G.weekday(s)+') · '+(s.day+1)+'일차 · '+(s.phase==='day'?'일상 · '+s.ap+' AP':s.phase==='night'?'야간':s.phase==='ended'?'종료':G.timestamp(s))+' · Lv. '+G.lvl(s)+' · XP '+s.xp;
  $('message').textContent=s.message;
  $('save').disabled=$('load').disabled=s.phase==='battle';
  view.replaceChildren();
@@ -129,7 +136,7 @@ $('save').onclick=()=>{
 };
 $('load').onclick=()=>{
  if(s.phase==='battle')return;
- try{const next=G.restore(JSON.parse(localStorage.getItem(STORE)));if(next){s=next;s.message='저장을 불러왔습니다.';}else s.message='불러올 수 있는 저장이 없습니다.';}catch(e){s.message='저장 데이터를 불러오지 못했습니다.';}render();
+ try{const raw=JSON.parse(localStorage.getItem(STORE)), next=G.restore(raw);if(next){s=next;s.message=raw.version===1&&s.phase==='field'?'이전 저장을 불러와 넓어진 지도의 입구로 이동했습니다.':'저장을 불러왔습니다.';}else s.message='불러올 수 있는 저장이 없습니다.';}catch(e){s.message='저장 데이터를 불러오지 못했습니다.';}render();
 };
 $('reset').onclick=()=>{if(confirm('현재 플레이를 처음부터 시작할까요? 마지막으로 저장한 데이터는 남습니다.')){s=G.fresh();target=0;render();}};
 document.addEventListener('keydown',e=>{
