@@ -63,6 +63,14 @@ function walkSchool(s,dx,dy){
  s.message=i<0?'복도입니다. 지도에서 오늘 머무는 곳을 확인하세요.':present(s,i)?ALLIES[i+1].name+'이(가) 있습니다. E 또는 대화 버튼으로 말을 걸어보세요.':'오늘 '+ALLIES[i+1].name+'의 '+SCHOOL_ROOMS[i].name+' 일정은 없습니다. 다음 방문: '+nextVisit(s,i);
  return true;
 }
+function visitSchool(s,i){
+ if(s.phase!=='day'||!Number.isInteger(i)||i<-1||i>=COUNT)return false;
+ if(i===-1){[s.schoolX,s.schoolY]=SCHOOL_START;s.message='학교 중앙 복도. 장소를 선택하세요.';return true;}
+ const y=SCHOOL_MAP.findIndex(row=>row.includes(String(i))),x=SCHOOL_MAP[y].indexOf(String(i));
+ s.schoolX=x;s.schoolY=y;
+ s.message=SCHOOL_ROOMS[i].name+' 도착. '+(present(s,i)?ALLIES[i+1].name+'이(가) 있습니다. 대화를 시작하세요.':'오늘은 부재 중입니다. 다음 방문: '+nextVisit(s,i));
+ return true;
+}
 function greet(s,i){
  if(!Number.isInteger(i)||i<0||localContact(s)!==i){s.message='대화하려면 오늘의 동료를 그 장소에서 직접 만나야 합니다.';return false;}
  s.greetedToday[i]=true;s.message=ALLIES[i+1].name+': “'+SCHOOL_ROOMS[i].greeting+'”';
@@ -290,6 +298,6 @@ function restore(data){
  }
  return result;
 }
-root.JRPG={START,END,MAP,MARKS,ALLIES,GODS,FOES,COUNT,MAX_ACTIVE,SCHOOL_MAP,SCHOOL_ROOMS,schoolAt,schoolIndex,schoolLocation,localContact,walkSchool,greet,fresh,lvl,date,weekend,weekday,present,nextVisit,partyCount,timestamp,maxHP,activity,invest,dispatch,toggleParty,enter,returnNight,tick,next,at,area,closed,cleared,walk,interact,gaugeAdvance,startBattle,attack,stat,restore};
+root.JRPG={START,END,MAP,MARKS,ALLIES,GODS,FOES,COUNT,MAX_ACTIVE,SCHOOL_MAP,SCHOOL_ROOMS,schoolAt,schoolIndex,schoolLocation,localContact,walkSchool,visitSchool,greet,fresh,lvl,date,weekend,weekday,present,nextVisit,partyCount,timestamp,maxHP,activity,invest,dispatch,toggleParty,enter,returnNight,tick,next,at,area,closed,cleared,walk,interact,gaugeAdvance,startBattle,attack,stat,restore};
 if(typeof module!=='undefined')module.exports=root.JRPG;
 })(typeof globalThis!=='undefined'?globalThis:this);

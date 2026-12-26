@@ -91,15 +91,6 @@ namespace SchoolRpg
                     }
                     Block(markers, x, z, .28f, new Vector3(.64f, .6f, .64f), c);
                 }
-            if (game.AtSchool)
-                for (int i = 0; i < Campaign.CompanionCount; i++)
-                {
-                    bool here = game.AvailableToday(i);
-                    Block(markers, Campaign.RoomX(i), Campaign.RoomY(i), .10f,
-                        new Vector3(.75f, .17f, .75f), new Color(.30f, .42f, .48f));
-                    if (here) Block(markers, Campaign.RoomX(i), Campaign.RoomY(i), .5f,
-                        new Vector3(.43f, .85f, .43f), game.LastSocialDay[i] == game.Day ? Color.gray : Color.green);
-                }
             Block(markers, game.X, game.Y, .42f, new Vector3(.45f, .85f, .45f), Color.yellow);
         }
 
@@ -139,7 +130,12 @@ namespace SchoolRpg
         private void Key()
         {
             var evt = Event.current;
-            if (evt.type != EventType.KeyDown || !game.CanWalk || battle != null) return;
+            if (evt.type != EventType.KeyDown || (!game.CanWalk && !game.AtSchool) || battle != null) return;
+            if (game.AtSchool)
+            {
+                if (evt.keyCode == KeyCode.E) { Change(game.Interact); evt.Use(); }
+                return;
+            }
             bool used = true;
             switch (evt.keyCode)
             {
@@ -172,23 +168,68 @@ namespace SchoolRpg
             else LifePanel();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
-            if (game.AtSchool && battle == null) SchoolLabels(scale);
+            if (game.AtSchool && battle == null) SchoolMap(scale);
         }
 
-        private void SchoolLabels(float scale)
+        // Original campus overview. Named destination points are selectable from anywhere;
+        // the field beneath remains a walkable dungeon only after erosion.
+        private static readonly Vector2[] CampusPins = {
+            new Vector2(.17f,.15f), new Vector2(.83f,.15f), new Vector2(.17f,.42f),
+            new Vector2(.50f,.15f), new Vector2(.50f,.42f), new Vector2(.83f,.42f),
+            new Vector2(.83f,.69f), new Vector2(.17f,.69f), new Vector2(.50f,.69f),
+            new Vector2(.50f,.88f)
+        };
+        private static void Fill(Rect rect, Color color)
         {
-            // Actual world positions, with one legible label per fixed room; not a second map.
-            var style = new GUIStyle(GUI.skin.box) { fontSize = 11, alignment = TextAnchor.MiddleCenter, wordWrap = true };
-            for (int i = 0; i < Campaign.CompanionCount; i++)
+            Color previous = GUI.color; GUI.color = color;
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+        private void SchoolMap(float scale)
+        {
+            float w = Screen.width / scale, h = Screen.height / scale;
+            Rect area = new Rect(427, 12, w - 439, h - 24);
+            if (area.width < 120 || area.height < 180) return;
+            Fill(area, new Color(.075f,.10f,.15f));
+            var header = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
+            GUI.Label(new Rect(area.x+18, area.y+12, area.width-36, 30), "CAMPUS / QUICK TRAVEL", header);
+            GUI.Label(new Rect(area.x+18, area.y+43, area.width-36, 22), "Select any destination · 0 AP · " + game.SchoolLocation);
+            Rect plan = new Rect(area.x+12, area.y+77, area.width-24, area.height-128);
+            // Building blocks and connecting walkways, rather than a tile-movement grid.
+            Fill(new Rect(plan.x+plan.width*.04f,plan.y+plan.height*.09f,plan.width*.26f,plan.height*.72f),new Color(.16f,.22f,.30f));
+            Fill(new Rect(plan.x+plan.width*.365f,plan.y+plan.height*.09f,plan.width*.27f,plan.height*.72f),new Color(.17f,.28f,.30f));
+            Fill(new Rect(plan.x+plan.width*.70f,plan.y+plan.height*.09f,plan.width*.26f,plan.height*.72f),new Color(.24f,.23f,.31f));
+            var pathColor = new Color(.43f,.47f,.51f);
+            Fill(new Rect(plan.x+plan.width*.17f,plan.y+plan.height*.32f,plan.width*.66f,6),pathColor);
+            Fill(new Rect(plan.x+plan.width*.17f,plan.y+plan.height*.59f,plan.width*.66f,6),pathColor);
+            Fill(new Rect(plan.x+plan.width*.17f-3,plan.y+plan.height*.15f,6,plan.height*.58f),pathColor);
+            Fill(new Rect(plan.x+plan.width*.50f-3,plan.y+plan.height*.15f,6,plan.height*.75f),pathColor);
+            Fill(new Rect(plan.x+plan.width*.83f-3,plan.y+plan.height*.15f,6,plan.height*.58f),pathColor);
+            var small = new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.MiddleCenter };
+            GUI.Label(new Rect(plan.x+plan.width*.04f,plan.y+3,plan.width*.26f,23), "WEST WING", small);
+            GUI.Label(new Rect(plan.x+plan.width*.365f,plan.y+3,plan.width*.27f,23), "MAIN BUILDING", small);
+            GUI.Label(new Rect(plan.x+plan.width*.70f,plan.y+3,plan.width*.26f,23), "EAST WING", small);
+            var nodeStyle = new GUIStyle(GUI.skin.button) { fontSize = 13, wordWrap = true, alignment = TextAnchor.MiddleCenter };
+            float bw = Mathf.Min(120,plan.width*.22f), bh = 46;
+            for (int pin = 0; pin < CampusPins.Length; pin++)
             {
-                Vector3 p = viewCamera.WorldToScreenPoint(new Vector3(Campaign.RoomX(i), .9f, Campaign.RoomY(i)));
-                if (p.z <= 0) continue;
-                bool present = game.AvailableToday(i);
-                string label = Campaign.Hangouts[i] + "\n" + (present ? Campaign.Names[i] : "Away");
-                GUI.color = present ? Color.white : new Color(.72f, .75f, .78f);
-                GUI.Box(new Rect(p.x / scale - 53, (Screen.height - p.y) / scale - 36, 106, 34), label, style);
+                int room = pin == Campaign.CompanionCount ? -1 : pin;
+                var point = CampusPins[pin];
+                float x=plan.x+plan.width*point.x, y=plan.y+plan.height*point.y;
+                bool current = game.CurrentSchoolRoom == room;
+                bool available = room >= 0 && game.AvailableToday(room) && game.LastSocialDay[room] != game.Day;
+                Color dot = current ? new Color(1f,.78f,.28f) : available ? new Color(.28f,.85f,.65f) : new Color(.65f,.70f,.76f);
+                string title = room < 0 ? "Entrance" : Campaign.Hangouts[room];
+                string detail = room < 0 ? "" : game.AvailableToday(room) ? Campaign.Names[room] +
+                    (game.LastSocialDay[room] == game.Day ? " / met" : "") : game.Availability(room);
+                Color old = GUI.backgroundColor; GUI.backgroundColor = dot;
+                if (GUI.Button(new Rect(x-bw/2,y-8,bw,bh+16), (current ? "* " : "") + title + "\n" + detail, nodeStyle))
+                    Change(() => game.TravelSchool(room));
+                GUI.backgroundColor = old;
+                Fill(new Rect(x-5,y-5,10,10),dot);
             }
-            GUI.color = Color.white;
+            GUI.Label(new Rect(area.x+18,area.yMax-36,area.width-30,26),
+                "Yellow: current location    Green: available today    Gray: other locations", small);
         }
 
         private void Button(string title, Func<bool> execute)
@@ -214,12 +255,8 @@ namespace SchoolRpg
 
         private void SchoolPanel()
         {
-            GUILayout.Label("Explore freely. Green = available student; gray = away / already met.");
-            GUILayout.Label("WASD / arrows to move. E to greet at a fixed hangout.");
-            GUILayout.BeginHorizontal();
-            Button("Left", () => game.Move(-1, 0)); Button("Up", () => game.Move(0, 1));
-            Button("Down", () => game.Move(0, -1)); Button("Right", () => game.Move(1, 0));
-            GUILayout.EndHorizontal();
+            GUILayout.Label("Current location: " + game.SchoolLocation);
+            GUILayout.Label("Select a point on the campus map. No walking or AP is required.");
             GUI.enabled = game.NearbyCompanion >= 0;
             Button("Greet (free)", game.Interact);
             GUI.enabled = true;

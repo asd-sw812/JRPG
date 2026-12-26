@@ -45,27 +45,38 @@ namespace SchoolRpg
         };
         [NonSerialized] public int TalkingTo = -1;
         public bool AtSchool { get { return Period == Period.School && !Inside; } }
-        public bool CanWalk { get { return AtSchool || Inside; } }
+        public bool CanWalk { get { return Inside; } }
         public static int RoomX(int i) { return HangoutX[i]; }
         public static int RoomY(int i) { return HangoutY[i]; }
-        public bool NearCompanion(int i)
-        {
-            return CompanionIndex(i) && AtSchool && AvailableToday(i) &&
-                Near(RoomX(i), RoomY(i));
-        }
-        public int NearbyCompanion
+        public int CurrentSchoolRoom
         {
             get
             {
-                int best = -1, distance = 2;
+                if (!AtSchool) return -1;
                 for (int i = 0; i < CompanionCount; i++)
-                    if (NearCompanion(i))
-                    {
-                        int d = Math.Abs(X - RoomX(i)) + Math.Abs(Y - RoomY(i));
-                        if (d < distance) { best = i; distance = d; }
-                    }
-                return best;
+                    if (X == RoomX(i) && Y == RoomY(i)) return i;
+                return -1;
             }
+        }
+        public string SchoolLocation { get { return CurrentSchoolRoom < 0 ? "School entrance" : Hangouts[CurrentSchoolRoom]; } }
+        public bool TravelSchool(int room)
+        {
+            if (!AtSchool || room < -1 || room >= CompanionCount) return false;
+            X = room < 0 ? 1 : RoomX(room);
+            Y = room < 0 ? 3 : RoomY(room);
+            TalkingTo = -1;
+            Message = "Arrived at " + SchoolLocation + ". Travel costs no AP." +
+                (room < 0 ? "" : AvailableToday(room) ? " " + Names[room] + " is here. Greet with E."
+                    : " " + Names[room] + " is away. " + Availability(room));
+            return true;
+        }
+        public bool NearCompanion(int i)
+        {
+            return CompanionIndex(i) && AtSchool && AvailableToday(i) && CurrentSchoolRoom == i;
+        }
+        public int NearbyCompanion
+        {
+            get { int room = CurrentSchoolRoom; return room >= 0 && NearCompanion(room) ? room : -1; }
         }
         public bool Greet(int i)
         {
@@ -78,7 +89,7 @@ namespace SchoolRpg
         public bool EndConversation()
         {
             TalkingTo = -1;
-            Message = "Explore the school or gather at 16:00.";
+            Message = "Choose a destination on the school map or gather at 16:00.";
             return true;
         }
         public static readonly string[] Roles = { "Fire / Scout", "Frost / Guard", "Spark / Striker", "Spark / Runner",
@@ -117,7 +128,7 @@ namespace SchoolRpg
             Array.Resize(ref LastSocialDay, CompanionCount);
             if (BossDefeated) RelayOn = true;
             TalkingTo = -1;
-            if (!Inside && Wall(X, Y)) { X = 1; Y = 3; }
+            if (!Inside && (Wall(X, Y) || AtSchool && CurrentSchoolRoom < 0)) { X = 1; Y = 3; }
         }
         public static readonly string[] Deities = { "Flame", "Insight", "Shelter" };
 
@@ -127,7 +138,7 @@ namespace SchoolRpg
             ClassTaken = !Weekend;
             if (ClassTaken) Study++;
             Period = Period.School; Minute = 12 * 60; X = 1; Y = 3; TalkingTo = -1;
-            Message = ClassTaken ? "Class finished. Explore the school freely and greet a classmate." : "Weekend: no classes today. Visit a classmate." ;
+            Message = ClassTaken ? "Class finished. Select a destination on the school map and greet a classmate." : "Weekend: no classes today. Visit a classmate." ;
             return true;
         }
 
@@ -201,14 +212,6 @@ namespace SchoolRpg
             if (!CanWalk || Pending != Encounter.None || Math.Abs(dx) + Math.Abs(dy) != 1) return false;
             int x = X + dx, y = Y + dy;
             if (Wall(x, y)) return false;
-            if (AtSchool)
-            {
-                X = x; Y = y; TalkingTo = -1;
-                int i = NearbyCompanion;
-                Message = i >= 0 ? Names[i] + " is nearby at the " + Hangouts[i] + ". Press E to greet."
-                    : "Explore the school. Movement is free.";
-                return true;
-            }
             if (ObjectAt(x, y) == Place.Ice) return false;
             var target = ObjectAt(x, y);
             if (target == Place.Elite && !SwitchOn) { Message = "Archive locked. Restore the west breaker first."; return false; }
@@ -230,7 +233,7 @@ namespace SchoolRpg
             {
                 int i = NearbyCompanion;
                 if (i >= 0) return Greet(i);
-                Message = "Nobody to greet nearby. Check the school schedule.";
+                Message = "Nobody to greet at this destination. Check the map.";
                 return false;
             }
             if (!Inside || Pending != Encounter.None) return false;

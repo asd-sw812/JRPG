@@ -26,11 +26,9 @@ function route(s,mark,adjacent=false){
 function solve(s,mark){const coord=route(s,mark,true);assert(coord,mark+' inaccessible');assert(G.interact(s,...coord));}
 function win(s){for(let i=0;i<50&&s.phase==='battle';i++){const b=s.battle,a=b.party.find(a=>a.id===b.current);G.attack(s,a.skill===b.weak?a.skill:'공격',0);}assert.equal(s.phase,'field');}
 function findRoom(s,i){
- const row=G.SCHOOL_MAP.findIndex(y=>y.includes(String(i))), col=G.SCHOOL_MAP[row].indexOf(String(i));
- while(s.schoolY!==2)assert(G.walkSchool(s,0,Math.sign(2-s.schoolY)));
- while(s.schoolX!==col)assert(G.walkSchool(s,Math.sign(col-s.schoolX),0));
- while(s.schoolY!==row)assert(G.walkSchool(s,0,Math.sign(row-s.schoolY)));
- assert.equal(G.schoolLocation(s),G.SCHOOL_ROOMS[i].name);
+ const ap=s.ap, minute=s.minutes;
+ assert(G.visitSchool(s,i));assert.equal(G.schoolLocation(s),G.SCHOOL_ROOMS[i].name);
+ assert.equal(s.ap,ap);assert.equal(s.minutes,minute);
 }
 function bond(s,i){findRoom(s,i);assert(G.greet(s,i));G.activity(s,'bond',i);}
 function recruit(s,i){assert(G.present(s,i));bond(s,i);G.enter(s);G.returnNight(s,'귀환');while(G.next(s)){if(G.present(s,i)){bond(s,i);break;}G.enter(s);G.returnNight(s,'귀환');}assert(s.recruited[i]);}
@@ -118,7 +116,7 @@ test('nine fixed school spots reachable, absent companion refuses contact',()=>{
    assert.equal(G.localContact(s),G.present(s,i)?i:-1);
    assert.equal(G.greet(s,i),G.present(s,i));
  }
- assert.equal(s.ap,4);assert(!G.walkSchool(s,2,0));
+ assert.equal(s.ap,4);assert(!G.visitSchool(s,9));assert(!G.visitSchool(s,0.5));assert(G.enter(s));assert(!G.visitSchool(s,0));
 });
 test('v2 field coordinates preserved and v3 daytime room/greeting round-trips',()=>{
  const old=G.fresh();Object.assign(old,{version:2,phase:'field',x:17,y:6,relay:true});

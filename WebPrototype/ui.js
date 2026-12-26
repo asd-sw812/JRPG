@@ -14,7 +14,7 @@ function button(parent,title,fn,disabled=false,cls='',key=''){
 function panel(parent,title){
  const r=add(parent,'section',undefined,'panel');add(r,'h2',title);return r;
 }
-function moveSchool(dx,dy){proposed=-1;return G.walkSchool(s,dx,dy);}
+function travelSchool(i){proposed=-1;return G.visitSchool(s,i);}
 function actSchool(){
  const i=G.localContact(s);
  if(i<0){
@@ -27,26 +27,24 @@ function actSchool(){
 }
 function schoolMap(){
  const block=panel(view,'평상시 학교 · '+G.schoolLocation(s));
- add(block,'p','초록 칸에 오늘 만날 수 있는 동료가 있습니다. 방에 들어가 인사를 나눈 뒤 원할 때만 교류하세요.','goal');
- const map=add(block,'div',undefined,'map school-map');
- map.setAttribute('aria-label','평상시 학교 안내도');
- const dirs={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]};
- for(const [y,row] of G.SCHOOL_MAP.entries())for(const [x,t] of [...row].entries()){
-   if(t==='#'){add(map,'span',undefined,'wall');continue;}
-   const i=G.schoolIndex(x,y), you=s.schoolX===x&&s.schoolY===y, present=i>=0&&G.present(s,i), near=Math.abs(s.schoolX-x)+Math.abs(s.schoolY-y)<=1;
-   const text=you?'나':i<0?'·':(present&&!s.metToday[i]?'● ':'')+G.SCHOOL_ROOMS[i].short;
-   const tile=button(map,text,()=>you?actSchool():moveSchool(x-s.schoolX,y-s.schoolY),!near,you?'player':present?'school-open':i>=0?'school-room':'','school'+x+'_'+y);
-   tile.setAttribute('aria-label',(you?'현재 위치, ':'')+(i<0?'복도':G.SCHOOL_ROOMS[i].name+(present?' · '+G.ALLIES[i+1].name+' 있음':' · 부재'))+' '+x+', '+y);
+ add(block,'p','초록 점은 오늘 만날 수 있는 동료입니다. 원하는 장소 점을 선택해 인사를 나누세요.','goal');
+ const map=add(block,'div',undefined,'school-overview');
+ map.setAttribute('aria-label','학교 전체 지도 · 장소 선택');
+ const locations=add(map,'div',undefined,'destination-grid');
+ add(locations,'span','서관','wing-label wing-west');add(locations,'span','본관','wing-label wing-center');add(locations,'span','동관','wing-label wing-east');
+ for(const group of [[0,1,2],[3,4,5],[6,7,8]]){
+   for(const i of group){
+     const room=G.SCHOOL_ROOMS[i], today=G.present(s,i), here=G.schoolIndex(s.schoolX,s.schoolY)===i;
+     const label=(here?'현재 · ':'')+(today?(s.metToday[i]?'교류 완료':'오늘 있음'):'부재 · '+G.nextVisit(s,i));
+     const tile=button(locations,'',()=>travelSchool(i),false,'destination'+(here?' here':'')+(today&&!s.metToday[i]?' available':''),'destination'+i);
+     add(tile,'span','●','destination-dot');add(tile,'strong',room.name);add(tile,'small',G.ALLIES[i+1].name);add(tile,'small',label,'destination-status');
+     tile.setAttribute('aria-label',room.name+', '+G.ALLIES[i+1].name+', '+label+'. 이동 (0 AP)');
+     if(here)tile.setAttribute('aria-current','location');
+   }
  }
- // Keep the player's part of the corridor in view on narrow screens.
- if(map.clientWidth>0&&map.scrollWidth>map.clientWidth)
-   map.scrollLeft=Math.max(0,(s.schoolX+.5)*map.scrollWidth/G.SCHOOL_MAP[0].length-map.clientWidth/2);
- const tools=add(block,'div',undefined,'field-tools'), pad=add(tools,'div',undefined,'pad');
- const direction=(symbol,key)=>button(pad,symbol,()=>moveSchool(...dirs[key]),false,'','school-'+key);
- add(pad,'span');direction('↑','up');add(pad,'span');direction('←','left');
- button(pad,'대화',actSchool,false,'','school-talk');direction('→','right');
- add(pad,'span');direction('↓','down');add(pad,'span');
- add(tools,'p','WASD/방향키, E 대화 · 화면 화살표 또는 인접 칸을 눌러 이동','sub');
+ const station=button(map,'◉ 중앙 복도 / 출입구',()=>travelSchool(-1),false,'hub','destination-home');
+ if(G.schoolIndex(s.schoolX,s.schoolY)<0)station.setAttribute('aria-current','location');
+ add(block,'p','장소 점을 선택하면 즉시 이동합니다 (0 AP). 키보드는 Tab/Enter로 선택, E로 대화.','sub');
  const i=G.localContact(s);
  if(i>=0){
    const chat=add(block,'div',undefined,'local-chat');
@@ -196,7 +194,7 @@ $('reset').onclick=()=>{if(confirm('현재 플레이를 처음부터 시작할�
 document.addEventListener('keydown',e=>{
  if(!['day','field'].includes(s.phase)||e.ctrlKey||e.altKey||e.metaKey)return;
  const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1],a:[-1,0],d:[1,0],w:[0,-1],s:[0,1]}[e.key]||null;
- if(dir){e.preventDefault();if(s.phase==='day')moveSchool(...dir);else G.walk(s,...dir);render();}
+ if(dir&&s.phase==='field'){e.preventDefault();G.walk(s,...dir);render();}
  else if(e.key.toLowerCase()==='e'){e.preventDefault();if(!e.repeat){if(s.phase==='day')actSchool();else actNearby();}render();}
 });
 render();
