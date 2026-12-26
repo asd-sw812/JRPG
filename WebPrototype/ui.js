@@ -1,6 +1,6 @@
 'use strict';
 const G=JRPG;
-let s=G.fresh(), target=0, proposed=-1, guideOpen=false;
+let s=G.fresh(), target=0, proposed=-1, guideOpen=false, selectedRoom=0;
 const $=id=>document.getElementById(id), view=$('view');
 const el=(type,text,cls)=>{const e=document.createElement(type);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
 const add=(parent,type,text,cls)=>{const e=el(type,text,cls);parent.append(e);return e;};
@@ -26,50 +26,115 @@ function actSchool(){
  proposed=i;s.message='교류를 확정하면 1 AP를 쓰고 인연을 올립니다.';
 }
 function schoolMap(){
- const block=panel(view,'평상시 학교 · '+G.schoolLocation(s));
- add(block,'p','초록 점은 오늘 만날 수 있는 동료입니다. 원하는 장소 점을 선택해 인사를 나누세요.','goal');
- const map=add(block,'div',undefined,'school-overview');
- map.setAttribute('aria-label','학교 전체 지도 · 장소 선택');
- const locations=add(map,'div',undefined,'destination-grid');
- add(locations,'span','서관','wing-label wing-west');add(locations,'span','본관','wing-label wing-center');add(locations,'span','동관','wing-label wing-east');
- for(const group of [[0,1,2],[3,4,5],[6,7,8]]){
-   for(const i of group){
-     const room=G.SCHOOL_ROOMS[i], today=G.present(s,i), here=G.schoolIndex(s.schoolX,s.schoolY)===i;
-     const label=(here?'현재 · ':'')+(today?(s.metToday[i]?'교류 완료':'오늘 있음'):'부재 · '+G.nextVisit(s,i));
-     const tile=button(locations,'',()=>travelSchool(i),false,'destination'+(here?' here':'')+(today&&!s.metToday[i]?' available':''),'destination'+i);
-     add(tile,'span','●','destination-dot');add(tile,'strong',room.name);add(tile,'small',G.ALLIES[i+1].name);add(tile,'small',label,'destination-status');
-     tile.setAttribute('aria-label',room.name+', '+G.ALLIES[i+1].name+', '+label+'. 이동 (0 AP)');
-     if(here)tile.setAttribute('aria-current','location');
+ const block=panel(view,'학교 전체 지도 / SCHOOL MAP');
+ block.classList.add('campus-panel');
+ const heading=add(block,'div',undefined,'campus-heading');
+ add(heading,'strong','CHOOSE YOUR DESTINATION');
+ add(heading,'span','장소 선택 → 이동 · 이동 자체는 AP 0');
+ const layout=add(block,'div',undefined,'campus-layout');
+ const wrap=add(layout,'div',undefined,'school-overview');
+ const map=add(wrap,'div',undefined,'campus-map');
+ map.setAttribute('aria-label','학교 캠퍼스의 장소별 핀 지도');
+ add(map,'span','CAMPUS / MAP','campus-map-title');
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 1000 580');
+ svg.setAttribute('preserveAspectRatio','none');
+ svg.setAttribute('class','campus-plan');
+ svg.setAttribute('aria-hidden','true');
+ const shape=(type,attrs)=>{
+   const node=document.createElementNS('http://www.w3.org/2000/svg',type);
+   Object.entries(attrs).forEach(([k,v])=>node.setAttribute(k,String(v)));
+   svg.append(node);return node;
+ };
+ shape('rect',{width:1000,height:580,fill:'#e5d6c1'});
+ // Original schematic school plan: buildings, courts and winding connections.
+ const rooms=[
+   '70,55 290,45 298,163 64,176',
+   '370,35 630,46 620,156 365,151',
+   '715,48 939,56 952,187 706,175',
+   '66,240 288,228 295,373 70,381',
+   '369,227 637,223 644,385 366,385',
+   '706,242 946,239 943,377 701,381',
+   '68,442 288,430 295,555 62,559',
+   '368,437 637,428 631,557 364,558',
+   '706,446 944,441 950,558 701,555'
+ ];
+ rooms.forEach((points,i)=>{
+   shape('polygon',{points,fill:i%3===0?'#b8a998':i%3===1?'#c7b9a8':'#b6a899',stroke:'#81766d','stroke-width':4});
+ });
+ for(let x=85;x<940;x+=32){
+   for(let y=60;y<550;y+=29){
+     if((x>295&&x<363)||(x>645&&x<704)||(y>184&&y<227)||(y>392&&y<431))continue;
+     shape('rect',{x,y,width:15,height:9,fill:'#e0d5c5',opacity:.76});
    }
  }
- const station=button(map,'◉ 중앙 복도 / 출입구',()=>travelSchool(-1),false,'hub','destination-home');
- if(G.schoolIndex(s.schoolX,s.schoolY)<0)station.setAttribute('aria-current','location');
- add(block,'p','장소 점을 선택하면 즉시 이동합니다 (0 AP). 키보드는 Tab/Enter로 선택, E로 대화.','sub');
- const i=G.localContact(s);
- if(i>=0){
+ ['M 20 201 L 980 201','M 18 406 L 980 406','M 331 0 L 330 580','M 666 0 L 668 580',
+  'M 10 22 L 980 570','M 15 565 L 982 25'].forEach((d,i)=>{
+   shape('path',{d,fill:'none',stroke:i>3?'#c5b39d':'#f7eee1','stroke-width':i>3?12:24,opacity:i>3?.65:1});
+   shape('path',{d,fill:'none',stroke:'#80786e','stroke-width':i>3?1:2,'stroke-dasharray':i>3?'10 18':'2 13',opacity:.65});
+ });
+ for(let i=0;i<12;i++)shape('circle',{cx:35+i*84,cy:i%2?401:199,r:3,fill:'#695e56',opacity:.5});
+ map.append(svg);
+ add(map,'span','SCHOOL','campus-watermark');
+ const positions=[[18,20],[82,19],[17,50],[50,17],[50,45],[82,50],[82,80],[19,80],[50,79]];
+ for(let i=0;i<G.SCHOOL_ROOMS.length;i++){
+   const room=G.SCHOOL_ROOMS[i], present=G.present(s,i), here=G.schoolIndex(s.schoolX,s.schoolY)===i;
+   const selected=selectedRoom===i, available=present&&!s.metToday[i];
+   const pin=button(map,'',()=>{selectedRoom=i;proposed=-1;s.message=room.name+' · 장소를 선택했습니다. 오른쪽의 이동 버튼으로 이동하세요.';},false,
+     'campus-pin'+(here?' here':'')+(selected?' selected':'')+(available?' available':''),'destination'+i);
+   pin.style.setProperty('--px',positions[i][0]+'%');
+   pin.style.setProperty('--py',positions[i][1]+'%');
+   add(pin,'span',selected?'◆':here?'★':available?'!':'●','pin-symbol');
+   const copy=add(pin,'span');
+   add(copy,'span',room.name,'pin-label');
+   add(copy,'span',here?'현재 위치':available?'NEW · 교류 가능':present?'오늘 교류 완료':'장소 선택','pin-status');
+   pin.setAttribute('aria-label',room.name+', '+G.ALLIES[i+1].name+(here?', 현재 위치':'')+(available?', 오늘 교류 가능':'')+'. 장소 정보 보기');
+   if(selected)pin.setAttribute('aria-pressed','true');
+   if(here)pin.setAttribute('aria-current','location');
+ }
+ const side=add(layout,'aside',undefined,'campus-side');
+ let i=selectedRoom;
+ if(i<0||i>=G.SCHOOL_ROOMS.length){i=0;selectedRoom=0;}
+ const chosen=G.SCHOOL_ROOMS[i], who=G.ALLIES[i+1];
+ const here=G.schoolIndex(s.schoolX,s.schoolY)===i, present=G.present(s,i);
+ add(side,'span','DESTINATION '+String(i+1).padStart(2,'0'),'campus-kicker');
+ add(side,'h3',chosen.name);
+ add(side,'div',who.name+' / '+who.role,'side-person');
+ add(side,'p',present?(s.metToday[i]?'오늘은 이미 교류했습니다.':'오늘 이 장소에서 만날 수 있습니다.'):'오늘 부재 · 다음 방문: '+G.nextVisit(s,i),'side-status');
+ add(side,'span',here?'● 현재 머무는 장소':'인연 '+s.bonds[i]+' · '+(present?'동료 등장':'방문 가능'),'side-current');
+ const actions=add(side,'div',undefined,'side-actions');
+ button(actions,here?'현재 위치 / HERE':'이 장소로 이동 (0 AP)',()=>{proposed=-1;travelSchool(i);},here,'lead','travel-selected');
+ button(actions,'중앙 출입구로 이동',()=>{proposed=-1;travelSchool(-1);},false,'','destination-home');
+ const legend=add(block,'div',undefined,'campus-legend');
+ for(const [text,cls] of [['선택 / 현재 위치','legend-current'],['오늘 교류 가능','legend-ready'],['일반 장소','legend-idle']]){
+   const mark=add(legend,'span');add(mark,'i',undefined,cls);add(mark,'span',text);
+ }
+ add(block,'p','지도 핀을 선택하고 오른쪽에서 이동하세요. 장소 이동은 AP를 소모하지 않으며, 교류는 해당 장소에 도착해야 가능합니다.','campus-help');
+ const contact=G.localContact(s);
+ if(contact>=0){
    const chat=add(block,'div',undefined,'local-chat');
-   add(chat,'strong',G.ALLIES[i+1].name+' · 인연 '+s.bonds[i]);
+   add(chat,'strong',G.ALLIES[contact+1].name+' · 인연 '+s.bonds[contact]);
    const row=add(chat,'div',undefined,'buttons');
-   if(!s.greetedToday[i])button(row,'인사하기 (0 AP)',actSchool,false,'','greet');
+   if(!s.greetedToday[contact])button(row,'인사하기 (0 AP)',actSchool,false,'','greet');
    else{
-     add(chat,'p','“'+G.SCHOOL_ROOMS[i].greeting+'”','sub');
-     if(proposed===i){
-       button(row,'교류 확정 (1 AP)',()=>{G.activity(s,'bond',i);proposed=-1;},s.ap<1||s.metToday[i],'lead','bond-confirm');
+     add(chat,'p','“'+G.SCHOOL_ROOMS[contact].greeting+'”','sub');
+     if(proposed===contact){
+       button(row,'교류 확정 (1 AP)',()=>{G.activity(s,'bond',contact);proposed=-1;},s.ap<1||s.metToday[contact],'lead','bond-confirm');
        button(row,'취소',()=>{proposed=-1;s.message='AP를 쓰지 않았습니다.';},false,'','bond-cancel');
-     }else if(s.metToday[i])add(row,'span','오늘 교류 완료','sub');
+     }else if(s.metToday[contact])add(row,'span','오늘 교류 완료','sub');
      else button(row,'교류 제안 (1 AP)',actSchool,s.ap<1,'','bond-propose');
    }
  }
  const row=add(block,'div',undefined,'buttons');
- button(row,'16:00 침식 진입',()=>{proposed=-1;G.enter(s);},false,'lead','enter');
- button(row,guideOpen?'장소·요일 안내 닫기':'장소·요일 안내',()=>{guideOpen=!guideOpen;},false,'','guide');
+ button(row,'16:00 / 침식 탐험 시작',()=>{proposed=-1;G.enter(s);},false,'lead','enter');
+ button(row,guideOpen?'동료 일정 접기':'동료 출현 일정 보기',()=>{guideOpen=!guideOpen;},false,'','guide');
  if(guideOpen){
    const grid=add(block,'div',undefined,'roster');
-   for(const [i,room] of G.SCHOOL_ROOMS.entries()){
-     const a=G.ALLIES[i+1], card=add(grid,'div',undefined,'card ally'), today=G.present(s,i);
+   for(const [j,room] of G.SCHOOL_ROOMS.entries()){
+     const a=G.ALLIES[j+1],card=add(grid,'div',undefined,'card ally'),today=G.present(s,j);
      add(card,'strong',a.name+' · '+room.name);
      add(card,'p',a.days.map(d=>['일','월','화','수','목','금','토'][d]).join('·')+' · '+a.role,'sub');
-     add(card,'p',today?(s.metToday[i]?'오늘 교류 완료':'오늘 있음'):'부재 · 다음 '+G.nextVisit(s,i),today?'ready':'sub');
+     add(card,'p',today?(s.metToday[j]?'오늘 교류 완료':'오늘 있음'):'부재 · 다음 '+G.nextVisit(s,j),today?'ready':'sub');
    }
  }
 }
@@ -190,7 +255,7 @@ $('load').onclick=()=>{
  if(s.phase==='battle')return;
  try{const raw=JSON.parse(localStorage.getItem(STORE)), next=G.restore(raw);if(next){s=next;proposed=-1;s.message=raw.version===1&&s.phase==='field'?'이전 저장을 불러와 넓어진 지도의 입구로 이동했습니다.':'저장을 불러왔습니다.';}else s.message='불러올 수 있는 저장이 없습니다.';}catch(e){s.message='저장 데이터를 불러오지 못했습니다.';}render();
 };
-$('reset').onclick=()=>{if(confirm('현재 플레이를 처음부터 시작할까요? 마지막으로 저장한 데이터는 남습니다.')){s=G.fresh();target=0;proposed=-1;guideOpen=false;render();}};
+$('reset').onclick=()=>{if(confirm('현재 플레이를 처음부터 시작할까요? 마지막으로 저장한 데이터는 남습니다.')){s=G.fresh();target=0;proposed=-1;guideOpen=false;selectedRoom=0;render();}};
 document.addEventListener('keydown',e=>{
  if(!['day','field'].includes(s.phase)||e.ctrlKey||e.altKey||e.metaKey)return;
  const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1],a:[-1,0],d:[1,0],w:[0,-1],s:[0,1]}[e.key]||null;
