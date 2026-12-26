@@ -10,7 +10,7 @@ namespace SchoolRpg
     {
         private Campaign game = new Campaign();
         private Battle battle;
-        private int enemyIndex, partIndex;
+        private int enemyIndex, partIndex, selectedCampusRoom = 0;
         private bool resetConfirm, showSchedule = true;
         private string saveMessage = "";
         private Transform map, ground, markers;
@@ -189,47 +189,84 @@ namespace SchoolRpg
         {
             float w = Screen.width / scale, h = Screen.height / scale;
             Rect area = new Rect(427, 12, w - 439, h - 24);
-            if (area.width < 120 || area.height < 180) return;
-            Fill(area, new Color(.075f,.10f,.15f));
-            var header = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
-            GUI.Label(new Rect(area.x+18, area.y+12, area.width-36, 30), "CAMPUS / QUICK TRAVEL", header);
-            GUI.Label(new Rect(area.x+18, area.y+43, area.width-36, 22), "Select any destination · 0 AP · " + game.SchoolLocation);
-            Rect plan = new Rect(area.x+12, area.y+77, area.width-24, area.height-128);
-            // Building blocks and connecting walkways, rather than a tile-movement grid.
-            Fill(new Rect(plan.x+plan.width*.04f,plan.y+plan.height*.09f,plan.width*.26f,plan.height*.72f),new Color(.16f,.22f,.30f));
-            Fill(new Rect(plan.x+plan.width*.365f,plan.y+plan.height*.09f,plan.width*.27f,plan.height*.72f),new Color(.17f,.28f,.30f));
-            Fill(new Rect(plan.x+plan.width*.70f,plan.y+plan.height*.09f,plan.width*.26f,plan.height*.72f),new Color(.24f,.23f,.31f));
-            var pathColor = new Color(.43f,.47f,.51f);
-            Fill(new Rect(plan.x+plan.width*.17f,plan.y+plan.height*.32f,plan.width*.66f,6),pathColor);
-            Fill(new Rect(plan.x+plan.width*.17f,plan.y+plan.height*.59f,plan.width*.66f,6),pathColor);
-            Fill(new Rect(plan.x+plan.width*.17f-3,plan.y+plan.height*.15f,6,plan.height*.58f),pathColor);
-            Fill(new Rect(plan.x+plan.width*.50f-3,plan.y+plan.height*.15f,6,plan.height*.75f),pathColor);
-            Fill(new Rect(plan.x+plan.width*.83f-3,plan.y+plan.height*.15f,6,plan.height*.58f),pathColor);
-            var small = new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.MiddleCenter };
-            GUI.Label(new Rect(plan.x+plan.width*.04f,plan.y+3,plan.width*.26f,23), "WEST WING", small);
-            GUI.Label(new Rect(plan.x+plan.width*.365f,plan.y+3,plan.width*.27f,23), "MAIN BUILDING", small);
-            GUI.Label(new Rect(plan.x+plan.width*.70f,plan.y+3,plan.width*.26f,23), "EAST WING", small);
-            var nodeStyle = new GUIStyle(GUI.skin.button) { fontSize = 13, wordWrap = true, alignment = TextAnchor.MiddleCenter };
-            float bw = Mathf.Min(120,plan.width*.22f), bh = 46;
-            for (int pin = 0; pin < CampusPins.Length; pin++)
+            if (area.width < 300 || area.height < 220) return;
+            Color ink = new Color(.065f,.055f,.068f);
+            Color red = new Color(.94f,.13f,.22f);
+            Color paper = new Color(.94f,.88f,.77f);
+            Color muted = new Color(.66f,.60f,.55f);
+            Fill(area, ink);
+            Fill(new Rect(area.x+9,area.y+8,area.width-18,55),red);
+            GUI.Label(new Rect(area.x+24,area.y+12,area.width-36,33),"SCHOOL / CAMPUS MAP",
+                new GUIStyle(GUI.skin.label) { fontSize = 25, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } });
+            GUI.Label(new Rect(area.x+24,area.y+44,area.width-36,20),"SELECT A LOCATION  /  QUICK TRAVEL  /  0 AP",
+                new GUIStyle(GUI.skin.label) { fontSize = 12, normal = { textColor = Color.white } });
+            float detailWidth = Mathf.Clamp(area.width*.27f,145,215);
+            Rect plan = new Rect(area.x+12,area.y+75,area.width-detailWidth-36,area.height-91);
+            Rect detail = new Rect(plan.xMax+11,plan.y,detailWidth,plan.height);
+            Fill(plan,paper);
+            // Original school blueprint: three clusters, paths, and landmarks.
+            for (int column=0;column<3;column++)
+            for (int row=0;row<3;row++)
+            {
+                float bx=plan.x+plan.width*(.035f+.325f*column);
+                float by=plan.y+plan.height*(.05f+.305f*row);
+                Fill(new Rect(bx,by,plan.width*.28f,plan.height*.25f),
+                    new Color(.70f-(row*.025f),.63f-(column*.02f),.56f));
+                for(int line=0;line<4;line++)
+                    Fill(new Rect(bx+8,by+8+line*(plan.height*.045f),
+                        plan.width*.22f,2),new Color(.88f,.83f,.75f));
+            }
+            Fill(new Rect(plan.x+plan.width*.03f,plan.y+plan.height*.31f,plan.width*.94f,7),Color.white);
+            Fill(new Rect(plan.x+plan.width*.03f,plan.y+plan.height*.635f,plan.width*.94f,7),Color.white);
+            Fill(new Rect(plan.x+plan.width*.315f,plan.y+5,7,plan.height-10),Color.white);
+            Fill(new Rect(plan.x+plan.width*.655f,plan.y+5,7,plan.height-10),Color.white);
+            var pinStyle = new GUIStyle(GUI.skin.button) { fontSize = 11, fontStyle = FontStyle.Bold,
+                wordWrap = true, alignment = TextAnchor.MiddleCenter };
+            float bw = Mathf.Clamp(plan.width*.20f,45,98);
+            for (int pin=0;pin<CampusPins.Length;pin++)
             {
                 int room = pin == Campaign.CompanionCount ? -1 : pin;
-                var point = CampusPins[pin];
+                Vector2 point = CampusPins[pin];
                 float x=plan.x+plan.width*point.x, y=plan.y+plan.height*point.y;
-                bool current = game.CurrentSchoolRoom == room;
-                bool available = room >= 0 && game.AvailableToday(room) && game.LastSocialDay[room] != game.Day;
-                Color dot = current ? new Color(1f,.78f,.28f) : available ? new Color(.28f,.85f,.65f) : new Color(.65f,.70f,.76f);
-                string title = room < 0 ? "Entrance" : Campaign.Hangouts[room];
-                string detail = room < 0 ? "" : game.AvailableToday(room) ? Campaign.Names[room] +
-                    (game.LastSocialDay[room] == game.Day ? " / met" : "") : game.Availability(room);
-                Color old = GUI.backgroundColor; GUI.backgroundColor = dot;
-                if (GUI.Button(new Rect(x-bw/2,y-8,bw,bh+16), (current ? "* " : "") + title + "\n" + detail, nodeStyle))
-                    Change(() => game.TravelSchool(room));
-                GUI.backgroundColor = old;
-                Fill(new Rect(x-5,y-5,10,10),dot);
+                bool current=game.CurrentSchoolRoom==room;
+                bool available=room>=0&&game.AvailableToday(room)&&game.LastSocialDay[room]!=game.Day;
+                bool selected=selectedCampusRoom==room;
+                GUI.backgroundColor = selected ? red : current ? new Color(.96f,.76f,.22f) :
+                    available ? new Color(.49f,.92f,.71f) : ink;
+                GUI.contentColor = selected || !current && !available ? Color.white : Color.black;
+                string name=room<0?"ENTRANCE":Campaign.Hangouts[room];
+                if (GUI.Button(new Rect(x-bw/2,y-14,bw,38),
+                    (selected?"◆ ":"") + name,pinStyle)) selectedCampusRoom=room;
+                GUI.backgroundColor=Color.white;GUI.contentColor=Color.white;
             }
-            GUI.Label(new Rect(area.x+18,area.yMax-36,area.width-30,26),
-                "Yellow: current location    Green: available today    Gray: other locations", small);
+            Fill(detail,new Color(.97f,.94f,.87f));
+            Fill(new Rect(detail.x,detail.y,detail.width,31),red);
+            var white=new GUIStyle(GUI.skin.label){fontSize=13,fontStyle=FontStyle.Bold,
+                normal={textColor=Color.white}};
+            var black=new GUIStyle(GUI.skin.label){fontSize=16,fontStyle=FontStyle.Bold,
+                wordWrap=true,normal={textColor=ink}};
+            var small=new GUIStyle(GUI.skin.label){fontSize=12,wordWrap=true,
+                normal={textColor=ink}};
+            GUI.Label(new Rect(detail.x+9,detail.y+5,detail.width-16,24),"DESTINATION",white);
+            int selectedRoom=selectedCampusRoom;
+            if(selectedRoom < -1 || selectedRoom >= Campaign.CompanionCount)selectedRoom=0;
+            string title=selectedRoom<0?"Central Entrance":Campaign.Hangouts[selectedRoom];
+            string info=selectedRoom<0?"Campus lobby":Campaign.Names[selectedRoom];
+            string status=selectedRoom<0?"Common area":
+                game.AvailableToday(selectedRoom)?"Available today":"Not here today";
+            GUI.Label(new Rect(detail.x+12,detail.y+48,detail.width-24,56),title,black);
+            GUI.Label(new Rect(detail.x+12,detail.y+109,detail.width-24,39),info,black);
+            GUI.Label(new Rect(detail.x+12,detail.y+155,detail.width-24,68),
+                status + (game.CurrentSchoolRoom==selectedRoom?" / CURRENT":""),small);
+            GUI.backgroundColor=red;
+            if (GUI.Button(new Rect(detail.x+10,detail.yMax-54,detail.width-20,40),
+                game.CurrentSchoolRoom==selectedRoom?"HERE":"TRAVEL / 0 AP"))
+                if(game.CurrentSchoolRoom!=selectedRoom)
+                    Change(()=>game.TravelSchool(selectedRoom));
+            GUI.backgroundColor=Color.white;
+            GUI.Label(new Rect(area.x+18,area.yMax-15,area.width-28,16),
+                "RED selected  /  YELLOW current  /  GREEN companion available",
+                new GUIStyle(GUI.skin.label){fontSize=10,normal={textColor=muted}});
         }
 
         private void Button(string title, Func<bool> execute)
