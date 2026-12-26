@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm'), path=require('node:path');
 class Node {
- constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attrs={};this.className='';this.disabled=false;}
+ constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attrs={};this.className='';this.disabled=false;this.style={setProperty(){}};this.classList={add:(...names)=>{this.className=[this.className,...names].join(' ');}};}
  append(e){this.children.push(e);}
  setAttribute(k,v){this.attrs[k]=v;}
  replaceChildren(){this.children=[];}
@@ -11,7 +11,7 @@ class Node {
 const fixed=Object.fromEntries(['view','status','message','save','load','reset'].map(k=>[k,new Node('div')]));
 const listeners={}, store=new Map();
 const sandbox={
- document:{getElementById:k=>fixed[k],createElement:k=>new Node(k),addEventListener:(k,v)=>listeners[k]=v},
+ document:{getElementById:k=>fixed[k],createElement:k=>new Node(k),createElementNS:(_,k)=>new Node(k),addEventListener:(k,v)=>listeners[k]=v},
  localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},
  confirm:()=>true
 };
@@ -45,7 +45,7 @@ function travel(mark,near=false){
 function interact(mark){const [x,y]=travel(mark,true);click('cell'+x+'_'+y);}
 const labels=()=>fixed.view.querySelectorAll('button').filter(x=>x.dataset.control).map(x=>x.dataset.control);
 function library(){
- click('destination0');
+ click('destination0');click('travel-selected');
  assert.equal(G.localContact(get()),0);
 }
 function advanceDay(){click('enter');click('exit');click('next');}
@@ -54,13 +54,13 @@ assert(!labels().includes('bond-confirm'));
 click('guide');assert(!labels().some(x=>/^bond/.test(x)));
 click('guide');
 key('e');assert.equal(get().ap,4);assert(!get().greetedToday[0]);
-for(let i=0;i<9;i++){click('destination'+i);assert.equal(G.schoolLocation(get()),G.SCHOOL_ROOMS[i].name);assert.equal(get().ap,4);}
+for(let i=0;i<9;i++){click('destination'+i);click('travel-selected');assert.equal(G.schoolLocation(get()),G.SCHOOL_ROOMS[i].name);assert.equal(get().ap,4);}
 click('destination-home');
 library();
 click('greet');assert(get().greetedToday[0]);assert.equal(get().ap,4);
 click('bond-propose');click('bond-cancel');assert.equal(get().ap,4);
 key('e');assert(labels().includes('bond-confirm'));
-click('destination8');assert(!labels().includes('bond-confirm'));assert.equal(get().ap,4);
+click('destination8');click('travel-selected');assert(!labels().includes('bond-confirm'));assert.equal(get().ap,4);
 library();click('bond-propose');click('bond-confirm');assert.equal(get().ap,3);assert.equal(get().bonds[0],1);
 assert(!labels().includes('bond-confirm'));
 advanceDay();assert.match(fixed.status.textContent,/\(월\).*4 AP/);
@@ -75,4 +75,4 @@ assert(get().boss);
 interact('c');assert(get().core);
 travel('t');assert(get().complete);
 fixed.load.onclick();assert.equal(get().phase,'day');assert.equal(get().ap,3);assert.equal(G.schoolLocation(get()),'도서관');
-console.log('PASS '+(process.argv[2]?'standalone HTML / ':'')+'mock DOM: full-map destination selection → free greeting → cancel/confirm local bond → save → touch and keyboard → two gates → battle → stairs → reload');
+console.log('PASS '+(process.argv[2]?'standalone HTML / ':'')+'mock DOM: full-map destination selection → travel confirm → free greeting → cancel/confirm local bond → save → touch and keyboard → two gates → battle → stairs → reload');
