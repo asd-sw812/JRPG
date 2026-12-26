@@ -1,0 +1,20 @@
+name: JRPG Web Prototype Tests
+on:
+  push:
+    branches: [prototype/unity-and-web]
+  pull_request:
+    paths:
+      - 'WebPrototype/**'
+      - '.github/workflows/jrpg-web-tests.yml'
+jobs:
+  web-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Game rules and progression
+        run: node WebPrototype/test.cjs
+      - name: Campus UI integration
+        run: node WebPrototype/ui-test.cjs
