@@ -27,6 +27,60 @@ namespace SchoolRpg
         public DateTime Date { get { return new DateTime(2026, 3, 2).AddDays(Day - 1); } }
         public bool Weekend { get { return Date.DayOfWeek == DayOfWeek.Saturday || Date.DayOfWeek == DayOfWeek.Sunday; } }
         public static readonly string[] Names = { "Ember", "Iris", "Rowan", "Mina", "Jun", "Sora", "Hana", "Yuri", "Jin" };
+        // Prototype room assignments. Coordinates are stable even when a student is absent.
+        public static readonly string[] Hangouts = { "Library", "Gym", "Music room", "Science room",
+            "Art room", "Student council", "Infirmary", "Classroom", "Roof access" };
+        private static readonly int[] HangoutX = { 3, 3, 5, 10, 10, 15, 16, 2, 19 };
+        private static readonly int[] HangoutY = { 2, 10, 4, 7, 2, 4, 9, 8, 10 };
+        private static readonly string[] Greetings = {
+            "I'm putting the library books back in order.",
+            "Just finished my training. Want to take a break?",
+            "I was practicing in the music room.",
+            "I'm checking the club equipment before we use it.",
+            "Still working on a sketch for art class.",
+            "The student council paperwork never seems to end.",
+            "I'm making sure the first aid supplies are stocked.",
+            "I'm reviewing today's class notes.",
+            "It's quieter up here near the roof stairs."
+        };
+        [NonSerialized] public int TalkingTo = -1;
+        public bool AtSchool { get { return Period == Period.School && !Inside; } }
+        public bool CanWalk { get { return AtSchool || Inside; } }
+        public static int RoomX(int i) { return HangoutX[i]; }
+        public static int RoomY(int i) { return HangoutY[i]; }
+        public bool NearCompanion(int i)
+        {
+            return CompanionIndex(i) && AtSchool && AvailableToday(i) &&
+                Near(RoomX(i), RoomY(i));
+        }
+        public int NearbyCompanion
+        {
+            get
+            {
+                int best = -1, distance = 2;
+                for (int i = 0; i < CompanionCount; i++)
+                    if (NearCompanion(i))
+                    {
+                        int d = Math.Abs(X - RoomX(i)) + Math.Abs(Y - RoomY(i));
+                        if (d < distance) { best = i; distance = d; }
+                    }
+                return best;
+            }
+        }
+        public bool Greet(int i)
+        {
+            if (!NearCompanion(i)) return false;
+            TalkingTo = i;
+            Message = Names[i] + ": " + Greetings[i] +
+                (LastSocialDay[i] == Day ? " See you next time." : " Spend time together?");
+            return true;
+        }
+        public bool EndConversation()
+        {
+            TalkingTo = -1;
+            Message = "Explore the school or gather at 16:00.";
+            return true;
+        }
         public static readonly string[] Roles = { "Fire / Scout", "Frost / Guard", "Spark / Striker", "Spark / Runner",
             "Physical / Guard", "Frost / Striker", "Fire / Runner", "Physical / Scout", "Spark / Guard" };
         // Monday through Sunday; each calendar day has a different set.
@@ -40,8 +94,7 @@ namespace SchoolRpg
         }
         public bool CanSocialize(int i)
         {
-            return AvailableToday(i) && Day != LastSocialDay[i] && AP > 0 &&
-                (Period == Period.School || Period == Period.Night);
+            return NearCompanion(i) && TalkingTo == i && Day != LastSocialDay[i] && AP > 0;
         }
         public string Availability(int i)
         {
@@ -63,6 +116,8 @@ namespace SchoolRpg
             Array.Resize(ref Jobs, CompanionCount);
             Array.Resize(ref LastSocialDay, CompanionCount);
             if (BossDefeated) RelayOn = true;
+            TalkingTo = -1;
+            if (!Inside && Wall(X, Y)) { X = 1; Y = 3; }
         }
         public static readonly string[] Deities = { "Flame", "Insight", "Shelter" };
 
@@ -71,8 +126,8 @@ namespace SchoolRpg
             if (Period != Period.Morning) return false;
             ClassTaken = !Weekend;
             if (ClassTaken) Study++;
-            Period = Period.School; Minute = 12 * 60;
-            Message = ClassTaken ? "Class finished. No AP spent." : "Weekend: no classes today.";
+            Period = Period.School; Minute = 12 * 60; X = 1; Y = 3; TalkingTo = -1;
+            Message = ClassTaken ? "Class finished. Explore the school freely and greet a classmate." : "Weekend: no classes today. Visit a classmate." ;
             return true;
         }
 
@@ -96,14 +151,16 @@ namespace SchoolRpg
                     break;
                 case SchoolAction.Rest: if (Contracts[2]) Links[2]++; break;
             }
-            Message = action + ": -" + cost + " AP.";
+            Message = action == SchoolAction.Social
+                ? Names[companion] + " bond +1 (-1 AP)" + (Bonds[companion] == RecruitBond ? " / Recruited!" : "")
+                : action + ": -" + cost + " AP.";
             return true;
         }
 
         public bool StartErosion()
         {
             if (Period != Period.School) return false;
-            Minute = ErosionStart; Period = Period.Erosion; Inside = true; X = 1; Y = 3;
+            Minute = ErosionStart; Period = Period.Erosion; Inside = true; X = 1; Y = 3; TalkingTo = -1;
             Message = "Explore the floor. Actions, not real time, spend dungeon minutes.";
             return true;
         }
@@ -141,13 +198,22 @@ namespace SchoolRpg
 
         public bool Move(int dx, int dy)
         {
-            if (!Inside || Pending != Encounter.None || Math.Abs(dx) + Math.Abs(dy) != 1) return false;
+            if (!CanWalk || Pending != Encounter.None || Math.Abs(dx) + Math.Abs(dy) != 1) return false;
             int x = X + dx, y = Y + dy;
-            if (Wall(x, y) || ObjectAt(x, y) == Place.Ice) return false;
+            if (Wall(x, y)) return false;
+            if (AtSchool)
+            {
+                X = x; Y = y; TalkingTo = -1;
+                int i = NearbyCompanion;
+                Message = i >= 0 ? Names[i] + " is nearby at the " + Hangouts[i] + ". Press E to greet."
+                    : "Explore the school. Movement is free.";
+                return true;
+            }
+            if (ObjectAt(x, y) == Place.Ice) return false;
             var target = ObjectAt(x, y);
             if (target == Place.Elite && !SwitchOn) { Message = "Archive locked. Restore the west breaker first."; return false; }
             if ((target == Place.Gate || target == Place.FloorBoss) && !RelayOn)
-            { Message = "East wing sealed. Restore the west breaker and activate the science relay."; return false; }
+            { Message = "East wing sealed. Activate the science relay first." ; return false; }
             if (target == Place.Stairs && !CoreBroken) { Message = "Destroy the core to unlock the stairs."; return false; }
             if (!SpendMinutes(3)) return false;
             X = x; Y = y;
@@ -160,6 +226,13 @@ namespace SchoolRpg
 
         public bool Interact()
         {
+            if (AtSchool)
+            {
+                int i = NearbyCompanion;
+                if (i >= 0) return Greet(i);
+                Message = "Nobody to greet nearby. Check the school schedule.";
+                return false;
+            }
             if (!Inside || Pending != Encounter.None) return false;
             if (Near(3, 9) && !SwitchOn)
             {
@@ -174,11 +247,11 @@ namespace SchoolRpg
                     return false;
                 }
                 if (!SpendMinutes(4)) return false;
-                IceOpen = true; Money += 15; Message = "Shortcut open. Found 15 credits."; return true;
+                IceOpen = true; Money += 15; Message = "Shortcut open. Emergency conduit powers the relay. Found 15 credits." ; return true;
             }
             if (Near(11, 7) && !RelayOn)
             {
-                if (!SwitchOn) { Message = "The relay has no power. Find the west breaker."; return false; }
+                if (!SwitchOn && !IceOpen) { Message = "Restore west power or melt the emergency conduit ice."; return false; }
                 if (!SpendMinutes(10)) return false;
                 RelayOn = true; Message = "Science relay on. Deep east wing unlocked."; return true;
             }
@@ -221,7 +294,7 @@ namespace SchoolRpg
         {
             if (Period != Period.Night) return false;
             if (Day >= Days) { Period = Period.Finished; Message = "The year is over."; return true; }
-            Day++; Minute = Dawn; AP = MaxAp; Period = Period.Morning;
+            Day++; Minute = Dawn; AP = MaxAp; Period = Period.Morning; TalkingTo = -1; X = 1; Y = 3;
             ScoutDefeated = false; PatrolDefeated = false; ClassTaken = false;
             for (int i = 0; i < CompanionCount; i++) if (Jobs[i])
             {
@@ -265,7 +338,7 @@ namespace SchoolRpg
         public void Leave(string reason = "Returned to the real school.")
         {
             if (Period != Period.Erosion) return;
-            Inside = false; Pending = Encounter.None; X = 1; Y = 3; Minute = ErosionEnd;
+            Inside = false; Pending = Encounter.None; X = 1; Y = 3; TalkingTo = -1; Minute = ErosionEnd;
             Period = Period.Night; Message = reason;
         }
 

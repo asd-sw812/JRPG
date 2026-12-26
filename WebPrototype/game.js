@@ -31,6 +31,43 @@ const ALLIES=[
 ];
 const COUNT=ALLIES.length-1, ENEMY=100, MAX_ACTIVE=3;
 const CONTACT_WEEKDAYS=['일','월','화','수','목','금','토'];
+const SCHOOL_MAP=[
+ '#################',
+ '##0##1##2##3##4##',
+ '#...............#',
+ '###5##6##7##8####',
+ '#################'
+];
+const SCHOOL_ROOMS=[
+ {name:'도서관',short:'도서관',greeting:'도서관 구석이 제일 조용해. 오늘은 뭐 읽어?'},
+ {name:'체육관',short:'체육',greeting:'마침 쉬는 중이야. 같이 한 바퀴 돌래?'},
+ {name:'음악실',short:'음악',greeting:'안에서 소리 들렸어? 아직 맞춰 보는 중이야.'},
+ {name:'과학실',short:'과학',greeting:'이 실험 결과, 생각보다 흥미롭지 않아?'},
+ {name:'미술실',short:'미술',greeting:'오늘은 스케치만 할 생각이었어. 구경할래?'},
+ {name:'학생회실',short:'학생회',greeting:'잠깐만, 이 일정을 정리하면 시간 있어.'},
+ {name:'보건실',short:'보건',greeting:'여기 온 거 보니 어디 다친 건 아니지?'},
+ {name:'교실',short:'교실',greeting:'오늘 수업 끝나고 좀 남았어. 같이 갈래?'},
+ {name:'옥상 출입구',short:'옥상',greeting:'문 앞이라 그런지 여긴 바람이 잘 통해.'}
+];
+const SCHOOL_START=[1,2];
+function schoolAt(x,y){return SCHOOL_MAP[y]?.[x]||'#';}
+function schoolIndex(x,y){const mark=schoolAt(x,y);return /^[0-8]$/.test(mark)?Number(mark):-1;}
+function schoolLocation(s){const i=schoolIndex(s.schoolX,s.schoolY);return i<0?'복도':SCHOOL_ROOMS[i].name;}
+function localContact(s){if(s.phase!=='day')return -1;const i=schoolIndex(s.schoolX,s.schoolY);return present(s,i)?i:-1;}
+function walkSchool(s,dx,dy){
+ if(s.phase!=='day'||!Number.isInteger(dx)||!Number.isInteger(dy)||Math.abs(dx)+Math.abs(dy)!==1)return false;
+ const x=s.schoolX+dx,y=s.schoolY+dy;
+ if(schoolAt(x,y)==='#'){s.message='벽입니다.';return false;}
+ s.schoolX=x;s.schoolY=y;
+ const i=schoolIndex(x,y);
+ s.message=i<0?'복도입니다. 지도에서 오늘 머무는 곳을 확인하세요.':present(s,i)?ALLIES[i+1].name+'이(가) 있습니다. E 또는 대화 버튼으로 말을 걸어보세요.':'오늘 '+ALLIES[i+1].name+'의 '+SCHOOL_ROOMS[i].name+' 일정은 없습니다. 다음 방문: '+nextVisit(s,i);
+ return true;
+}
+function greet(s,i){
+ if(!Number.isInteger(i)||i<0||localContact(s)!==i){s.message='대화하려면 오늘의 동료를 그 장소에서 직접 만나야 합니다.';return false;}
+ s.greetedToday[i]=true;s.message=ALLIES[i+1].name+': “'+SCHOOL_ROOMS[i].greeting+'”';
+ return true;
+}
 const GODS=[{name:'지식',skill:'전격',base:'분석 (+1 공격)'},{name:'전쟁',skill:'강타',base:'수련 (+1 공격)'},{name:'생명',skill:'응급 치유',base:'활력 (+1 공격)'}];
 const FOES={
  n:{name:'복도 그림자',hp:51,atk:11,spd:74,weak:'번개',parts:[{name:'몸통',hp:51},{name:'팔',hp:18}],xp:12,cost:20},
@@ -42,7 +79,7 @@ const FOES={
 const arrayOf=value=>Array(COUNT).fill(value);
 const regularMarks={n:'normal',m:'labNormal',o:'eastNormal'};
 function fresh(){
- return {version:2,day:0,phase:'day',minutes:START,ap:4,study:0,fitness:0,money:0,bonds:arrayOf(0),metToday:arrayOf(false),recruited:arrayOf(false),party:arrayOf(false),connections:[0,0,0],contracts:[false,false,false],shards:0,xp:0,allyXp:arrayOf(0),points:0,spent:0,missions:arrayOf(false),health:ALLIES.map(a=>a.hp),power:false,ice:false,treasure:false,relay:false,seal:false,elite:false,boss:false,core:false,complete:false,normal:false,labNormal:false,eastNormal:false,x:1,y:6,battle:null,message:'일상 활동을 고른 뒤 16:00에 침식을 시작하세요.'};
+ return {version:3,day:0,phase:'day',minutes:START,ap:4,study:0,fitness:0,money:0,bonds:arrayOf(0),metToday:arrayOf(false),greetedToday:arrayOf(false),schoolX:SCHOOL_START[0],schoolY:SCHOOL_START[1],recruited:arrayOf(false),party:arrayOf(false),connections:[0,0,0],contracts:[false,false,false],shards:0,xp:0,allyXp:arrayOf(0),points:0,spent:0,missions:arrayOf(false),health:ALLIES.map(a=>a.hp),power:false,ice:false,treasure:false,relay:false,seal:false,elite:false,boss:false,core:false,complete:false,normal:false,labNormal:false,eastNormal:false,x:1,y:6,battle:null,message:'지도에서 학교를 둘러보고, 동료를 만나거나 16:00에 침식을 시작하세요.'};
 }
 const lvl=s=>1+Math.floor(s.xp/24);
 const date=s=>new Date(Date.UTC(2026,2,1+s.day));
@@ -64,6 +101,9 @@ function activity(s,kind,i){
  if(kind==='parttime'&&weekend(s)&&spend(s,'아르바이트: 2,000원 획득',2))s.money+=2000;
  if(kind==='bond'){
    if(!present(s,i)){s.message='오늘은 해당 동료를 만날 수 없습니다.';return;}
+   if(localContact(s)!==i){s.message='교류하려면 동료의 장소로 직접 가야 합니다.';return;}
+   if(!s.greetedToday[i]){s.message='먼저 무료 대화로 인사를 나누세요.';return;}
+
    if(s.metToday[i]){s.message='오늘 이미 교류했습니다.';return;}
    if(!spend(s,'교류: 인연 +1',1))return;
    s.metToday[i]=true;s.bonds[i]++;
@@ -105,7 +145,7 @@ function next(s){
  if(s.phase!=='night'||s.complete)return false;
  s.day++;
  if(s.day===DAY_LIMIT){s.phase='ended';s.message='1년의 탐험 기간이 종료되었습니다.';return true;}
- s.phase='day';s.ap=4;s.minutes=START;s.metToday=arrayOf(false);Object.values(regularMarks).forEach(k=>s[k]=false);
+ s.phase='day';s.ap=4;s.minutes=START;s.metToday=arrayOf(false);s.greetedToday=arrayOf(false);[s.schoolX,s.schoolY]=SCHOOL_START;Object.values(regularMarks).forEach(k=>s[k]=false);
  let jobs=0;
  s.missions=s.missions.map((pending,i)=>{if(pending){s.allyXp[i]+=8;jobs++;}return false;});
  s.health=ALLIES.map((_,i)=>maxHP(s,i));
@@ -231,14 +271,17 @@ function finish(s,win){
 }
 function stat(s){if(s.phase==='day'&&s.points>0){s.points--;s.spent++;s.message='공격 +1';return true;}return false;}
 function restore(data){
- if(!data||![1,2].includes(data.version)||!['day','field','night','ended'].includes(data.phase)||data.battle||!Number.isInteger(data.day)||data.day<0||data.day>DAY_LIMIT)return null;
+ if(!data||![1,2,3].includes(data.version)||!['day','field','night','ended'].includes(data.phase)||data.battle||!Number.isInteger(data.day)||data.day<0||data.day>DAY_LIMIT)return null;
  const blank=fresh(), old=data.version===1;
  const rosterKeys=['bonds','party','health','recruited','missions','allyXp'];
  if(old) {
    if(!rosterKeys.every(k=>Array.isArray(data[k])&&data[k].length===(k==='health'?4:3)))return null;
  } else if(![...rosterKeys,'metToday'].every(k=>Array.isArray(data[k])&&data[k].length===(k==='health'?COUNT+1:COUNT)))return null;
  if(!['connections','contracts'].every(k=>Array.isArray(data[k])&&data[k].length===3))return null;
- const result={...blank,...data,version:2,battle:null};
+ const result={...blank,...data,version:3,battle:null};
+ if(data.version===3){
+   if(!Array.isArray(data.greetedToday)||data.greetedToday.length!==COUNT||!Number.isInteger(data.schoolX)||!Number.isInteger(data.schoolY)||schoolAt(data.schoolX,data.schoolY)==='#')return null;
+ }else{result.greetedToday=blank.greetedToday;[result.schoolX,result.schoolY]=SCHOOL_START;}
  if(old){
    for(const k of rosterKeys)result[k]=blank[k].map((value,i)=>data[k][i]??value);
    // The old floor's coordinates no longer correspond to the redesigned school.
@@ -247,6 +290,6 @@ function restore(data){
  }
  return result;
 }
-root.JRPG={START,END,MAP,MARKS,ALLIES,GODS,FOES,COUNT,MAX_ACTIVE,fresh,lvl,date,weekend,weekday,present,nextVisit,partyCount,timestamp,maxHP,activity,invest,dispatch,toggleParty,enter,returnNight,tick,next,at,area,closed,cleared,walk,interact,gaugeAdvance,startBattle,attack,stat,restore};
+root.JRPG={START,END,MAP,MARKS,ALLIES,GODS,FOES,COUNT,MAX_ACTIVE,SCHOOL_MAP,SCHOOL_ROOMS,schoolAt,schoolIndex,schoolLocation,localContact,walkSchool,greet,fresh,lvl,date,weekend,weekday,present,nextVisit,partyCount,timestamp,maxHP,activity,invest,dispatch,toggleParty,enter,returnNight,tick,next,at,area,closed,cleared,walk,interact,gaugeAdvance,startBattle,attack,stat,restore};
 if(typeof module!=='undefined')module.exports=root.JRPG;
 })(typeof globalThis!=='undefined'?globalThis:this);

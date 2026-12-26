@@ -25,7 +25,15 @@ function route(s,mark,adjacent=false){
 }
 function solve(s,mark){const coord=route(s,mark,true);assert(coord,mark+' inaccessible');assert(G.interact(s,...coord));}
 function win(s){for(let i=0;i<50&&s.phase==='battle';i++){const b=s.battle,a=b.party.find(a=>a.id===b.current);G.attack(s,a.skill===b.weak?a.skill:'공격',0);}assert.equal(s.phase,'field');}
-function recruit(s,i){assert(G.present(s,i));G.activity(s,'bond',i);G.enter(s);G.returnNight(s,'귀환');while(G.next(s)){if(G.present(s,i)){G.activity(s,'bond',i);break;}G.enter(s);G.returnNight(s,'귀환');}assert(s.recruited[i]);}
+function findRoom(s,i){
+ const row=G.SCHOOL_MAP.findIndex(y=>y.includes(String(i))), col=G.SCHOOL_MAP[row].indexOf(String(i));
+ while(s.schoolY!==2)assert(G.walkSchool(s,0,Math.sign(2-s.schoolY)));
+ while(s.schoolX!==col)assert(G.walkSchool(s,Math.sign(col-s.schoolX),0));
+ while(s.schoolY!==row)assert(G.walkSchool(s,0,Math.sign(row-s.schoolY)));
+ assert.equal(G.schoolLocation(s),G.SCHOOL_ROOMS[i].name);
+}
+function bond(s,i){findRoom(s,i);assert(G.greet(s,i));G.activity(s,'bond',i);}
+function recruit(s,i){assert(G.present(s,i));bond(s,i);G.enter(s);G.returnNight(s,'귀환');while(G.next(s)){if(G.present(s,i)){bond(s,i);break;}G.enter(s);G.returnNight(s,'귀환');}assert(s.recruited[i]);}
 test('AP cap, weekend work, saving',()=>{
  const s=G.fresh();assert.equal(G.weekend(s),true);
  G.activity(s,'parttime');assert.equal(s.money,2000);assert.equal(s.ap,2);
@@ -37,11 +45,15 @@ test('10 total, day-dependent schedules and one meeting per day',()=>{
  const s=G.fresh();assert.equal(G.ALLIES.length,10);assert.equal(s.party.length,9);
  const sun=s.bonds.map((_,i)=>G.present(s,i));assert.equal(sun[0],true);assert.equal(sun[1],false);assert.equal(G.nextVisit(s,1),'3/2(월)');
  G.activity(s,'bond',1);assert.equal(s.ap,4);
+ assert(!G.greet(s,0));G.activity(s,'bond',0);assert.equal(s.ap,4);
+ findRoom(s,0);G.activity(s,'bond',0);assert.equal(s.ap,4);
+ assert(G.greet(s,0));assert.equal(s.ap,4);assert.equal(s.bonds[0],0);
  G.activity(s,'bond',0);G.activity(s,'bond',0);
  assert.equal(s.ap,3);assert.equal(s.bonds[0],1);assert(!s.party[0]);
  G.enter(s);G.returnNight(s,'귀환');G.next(s);
  assert.notDeepEqual(s.bonds.map((_,i)=>G.present(s,i)),sun);
- G.activity(s,'bond',0);assert.equal(s.bonds[0],2);assert(s.party[0]);
+ assert.equal(s.schoolX,1);assert.equal(s.schoolY,2);assert(!s.greetedToday[0]);
+ bond(s,0);assert.equal(s.bonds[0],2);assert(s.party[0]);
 });
 test('party max four including hero and no enemy/last ally ID collision',()=>{
  const s=G.fresh();s.recruited.fill(true);
@@ -94,7 +106,27 @@ test('old save migrates roster and field entrance without losing completion flag
  for(const k of ['bonds','party','recruited','missions','allyXp','health'])s[k]=s[k].slice(0,k==='health'?4:3);
  s.bonds[0]=4;s.party[0]=s.recruited[0]=true;s.health[0]=54;
  const n=G.restore(JSON.parse(JSON.stringify(s)));
- assert.equal(n.version,2);assert.equal(n.x,1);assert.equal(n.y,6);assert.equal(n.ap,2);assert.equal(n.bonds.length,9);
+ assert.equal(n.version,3);assert.equal(n.x,1);assert.equal(n.y,6);assert.equal(n.ap,2);assert.equal(n.bonds.length,9);
  assert.equal(n.bonds[0],4);assert.equal(n.health[0],54);assert(n.party[0]);assert(n.core&&n.power&&n.seal&&n.relay);
+});
+test('nine fixed school spots reachable, absent companion refuses contact',()=>{
+ const s=G.fresh();
+ assert.equal(new Set(G.SCHOOL_ROOMS.map(x=>x.name)).size,9);
+ for(let i=0;i<G.COUNT;i++){
+   assert.equal(G.SCHOOL_MAP.join('').split(String(i)).length,2);
+   findRoom(s,i);
+   assert.equal(G.localContact(s),G.present(s,i)?i:-1);
+   assert.equal(G.greet(s,i),G.present(s,i));
+ }
+ assert.equal(s.ap,4);assert(!G.walkSchool(s,2,0));
+});
+test('v2 field coordinates preserved and v3 daytime room/greeting round-trips',()=>{
+ const old=G.fresh();Object.assign(old,{version:2,phase:'field',x:17,y:6,relay:true});
+ delete old.greetedToday;delete old.schoolX;delete old.schoolY;
+ const migrated=G.restore(old);
+ assert.equal(migrated.x,17);assert.equal(migrated.y,6);assert(migrated.relay);
+ const s=G.fresh();findRoom(s,0);G.greet(s,0);
+ const copy=G.restore(JSON.parse(JSON.stringify(s)));
+ assert.equal(G.localContact(copy),0);assert(copy.greetedToday[0]);assert.equal(copy.ap,4);
 });
 console.log(count+' tests passed');

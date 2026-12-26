@@ -1,6 +1,6 @@
 'use strict';
 const G=JRPG;
-let s=G.fresh(), target=0;
+let s=G.fresh(), target=0, proposed=-1, guideOpen=false;
 const $=id=>document.getElementById(id), view=$('view');
 const el=(type,text,cls)=>{const e=document.createElement(type);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
 const add=(parent,type,text,cls)=>{const e=el(type,text,cls);parent.append(e);return e;};
@@ -14,7 +14,69 @@ function button(parent,title,fn,disabled=false,cls='',key=''){
 function panel(parent,title){
  const r=add(parent,'section',undefined,'panel');add(r,'h2',title);return r;
 }
+function moveSchool(dx,dy){proposed=-1;return G.walkSchool(s,dx,dy);}
+function actSchool(){
+ const i=G.localContact(s);
+ if(i<0){
+   const room=G.schoolIndex(s.schoolX,s.schoolY);
+   s.message=room<0?'오늘의 동료가 있는 교실로 직접 이동해 보세요.':'오늘은 이 장소에 동료가 없습니다. 다음 방문: '+G.nextVisit(s,room);
+   return;
+ }
+ if(!s.greetedToday[i]||s.metToday[i]||s.ap<1){G.greet(s,i);return;}
+ proposed=i;s.message='교류를 확정하면 1 AP를 쓰고 인연을 올립니다.';
+}
+function schoolMap(){
+ const block=panel(view,'평상시 학교 · '+G.schoolLocation(s));
+ add(block,'p','초록 칸에 오늘 만날 수 있는 동료가 있습니다. 방에 들어가 인사를 나눈 뒤 원할 때만 교류하세요.','goal');
+ const map=add(block,'div',undefined,'map school-map');
+ map.setAttribute('aria-label','평상시 학교 안내도');
+ const dirs={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]};
+ for(const [y,row] of G.SCHOOL_MAP.entries())for(const [x,t] of [...row].entries()){
+   if(t==='#'){add(map,'span',undefined,'wall');continue;}
+   const i=G.schoolIndex(x,y), you=s.schoolX===x&&s.schoolY===y, present=i>=0&&G.present(s,i), near=Math.abs(s.schoolX-x)+Math.abs(s.schoolY-y)<=1;
+   const text=you?'나':i<0?'·':(present&&!s.metToday[i]?'● ':'')+G.SCHOOL_ROOMS[i].short;
+   const tile=button(map,text,()=>you?actSchool():moveSchool(x-s.schoolX,y-s.schoolY),!near,you?'player':present?'school-open':i>=0?'school-room':'','school'+x+'_'+y);
+   tile.setAttribute('aria-label',(you?'현재 위치, ':'')+(i<0?'복도':G.SCHOOL_ROOMS[i].name+(present?' · '+G.ALLIES[i+1].name+' 있음':' · 부재'))+' '+x+', '+y);
+ }
+ // Keep the player's part of the corridor in view on narrow screens.
+ if(map.clientWidth>0&&map.scrollWidth>map.clientWidth)
+   map.scrollLeft=Math.max(0,(s.schoolX+.5)*map.scrollWidth/G.SCHOOL_MAP[0].length-map.clientWidth/2);
+ const tools=add(block,'div',undefined,'field-tools'), pad=add(tools,'div',undefined,'pad');
+ const direction=(symbol,key)=>button(pad,symbol,()=>moveSchool(...dirs[key]),false,'','school-'+key);
+ add(pad,'span');direction('↑','up');add(pad,'span');direction('←','left');
+ button(pad,'대화',actSchool,false,'','school-talk');direction('→','right');
+ add(pad,'span');direction('↓','down');add(pad,'span');
+ add(tools,'p','WASD/방향키, E 대화 · 화면 화살표 또는 인접 칸을 눌러 이동','sub');
+ const i=G.localContact(s);
+ if(i>=0){
+   const chat=add(block,'div',undefined,'local-chat');
+   add(chat,'strong',G.ALLIES[i+1].name+' · 인연 '+s.bonds[i]);
+   const row=add(chat,'div',undefined,'buttons');
+   if(!s.greetedToday[i])button(row,'인사하기 (0 AP)',actSchool,false,'','greet');
+   else{
+     add(chat,'p','“'+G.SCHOOL_ROOMS[i].greeting+'”','sub');
+     if(proposed===i){
+       button(row,'교류 확정 (1 AP)',()=>{G.activity(s,'bond',i);proposed=-1;},s.ap<1||s.metToday[i],'lead','bond-confirm');
+       button(row,'취소',()=>{proposed=-1;s.message='AP를 쓰지 않았습니다.';},false,'','bond-cancel');
+     }else if(s.metToday[i])add(row,'span','오늘 교류 완료','sub');
+     else button(row,'교류 제안 (1 AP)',actSchool,s.ap<1,'','bond-propose');
+   }
+ }
+ const row=add(block,'div',undefined,'buttons');
+ button(row,'16:00 침식 진입',()=>{proposed=-1;G.enter(s);},false,'lead','enter');
+ button(row,guideOpen?'장소·요일 안내 닫기':'장소·요일 안내',()=>{guideOpen=!guideOpen;},false,'','guide');
+ if(guideOpen){
+   const grid=add(block,'div',undefined,'roster');
+   for(const [i,room] of G.SCHOOL_ROOMS.entries()){
+     const a=G.ALLIES[i+1], card=add(grid,'div',undefined,'card ally'), today=G.present(s,i);
+     add(card,'strong',a.name+' · '+room.name);
+     add(card,'p',a.days.map(d=>['일','월','화','수','목','금','토'][d]).join('·')+' · '+a.role,'sub');
+     add(card,'p',today?(s.metToday[i]?'오늘 교류 완료':'오늘 있음'):'부재 · 다음 '+G.nextVisit(s,i),today?'ready':'sub');
+   }
+ }
+}
 function day(){
+ schoolMap();
  const d=panel(view,'일상 활동');
  add(d,'p',G.weekend(s)?'주말에는 수업이 없어요.':'수업은 자동 진행되며 AP를 사용하지 않습니다.','sub');
  const bar=add(d,'div',undefined,'buttons');
@@ -23,23 +85,16 @@ function day(){
  if(G.weekend(s))button(bar,'아르바이트 (2 AP)',()=>G.activity(s,'parttime'),s.ap<2,'','work');
  button(bar,'스탯 포인트로 공격 +1',()=>G.stat(s),s.points===0,'','stat');
  add(d,'p','학업 '+s.study+' · 체력 '+s.fitness+' · '+s.money.toLocaleString('ko-KR')+'원 · 미사용 스탯 포인트 '+s.points);
- const allies=panel(view,'동료 / 인연');
- add(allies,'p','오늘 교류 가능 '+s.bonds.filter((_,i)=>G.present(s,i)&&!s.metToday[i]).length+'명 · 파티 '+(G.partyCount(s)+1)+'/4 · 전체 '+G.ALLIES.length+'명','goal');
- add(allies,'p','동료마다 만나는 요일이 다릅니다. 하루에 한 번씩 교류, 인연 2에 영입, 인연 3에 합동기 해금.','sub');
- const grid=add(allies,'div',undefined,'roster');
- add(grid,'p','주인공 · 고정 편성','hero');
- s.bonds.forEach((bond,i)=>{
-   const item=add(grid,'div',undefined,'card ally'), a=G.ALLIES[i+1], status=s.missions[i]?'의뢰 중':s.party[i]?'전투 편성':s.recruited[i]?'대기':'미영입';
-   add(item,'strong',a.name+' · 인연 '+bond+' · '+status+(s.recruited[i]?' · XP '+s.allyXp[i]:''));
-   add(item,'p',a.role+' · '+a.days.map(d=>['일','월','화','수','목','금','토'][d]).join('·'),'sub');
-   const today=G.present(s,i), met=s.metToday[i];
-   add(item,'p',met?'오늘 교류 완료':today?'오늘 교류 가능':'부재 · 다음 '+G.nextVisit(s,i),today&&!met?'ready':'sub');
-   const controls=add(item,'div',undefined,'buttons');
-   button(controls,'교류 (1 AP)',()=>G.activity(s,'bond',i),s.ap<1||!today||met,'','bond'+i);
-   if(s.recruited[i]){
-     button(controls,s.party[i]?'편성 해제':'편성',()=>G.toggleParty(s,i),s.missions[i]||!s.party[i]&&G.partyCount(s)>=G.MAX_ACTIVE,'','party'+i);
-     if(!s.party[i])button(controls,'다음 날 완료 의뢰',()=>G.dispatch(s,i),s.missions[i],'','job'+i);
-   }
+ const allies=panel(view,'파티 편성 · '+(G.partyCount(s)+1)+'/4');
+ add(allies,'p','주인공은 고정 편성. 인연 2에 영입, 인연 3에 합동기 해금.','sub');
+ if(!s.recruited.some(Boolean))add(allies,'p','아직 영입한 동료가 없습니다. 학교에서 같은 동료와 다른 날에 두 번 교류해 보세요.','sub');
+ s.recruited.forEach((recruited,i)=>{
+   if(!recruited)return;
+   const card=add(allies,'div',undefined,'card'), a=G.ALLIES[i+1], status=s.missions[i]?'의뢰 중':s.party[i]?'전투 편성':'대기';
+   add(card,'strong',a.name+' · 인연 '+s.bonds[i]+' · '+status+' · XP '+s.allyXp[i]);
+   const controls=add(card,'div',undefined,'buttons');
+   button(controls,s.party[i]?'편성 해제':'편성',()=>G.toggleParty(s,i),s.missions[i]||!s.party[i]&&G.partyCount(s)>=G.MAX_ACTIVE,'','party'+i);
+   if(!s.party[i])button(controls,'다음 날 완료 의뢰',()=>G.dispatch(s,i),s.missions[i],'','job'+i);
  });
  const gods=panel(view,'신격 계약 / 연결도');
  add(gods,'p','복수 계약 가능. 재화 '+s.shards+' · 연결도 1: 기초 보너스 / 연결도 5: 전투 능력.','sub');
@@ -48,7 +103,6 @@ function day(){
    add(item,'span',god.name+' · '+s.connections[i]+' / 5 · '+god.base+' · '+god.skill+(s.connections[i]>=5?' 해금':'')+' ','tag');
    button(item,s.contracts[i]?'1 투자':'계약',()=>G.invest(s,i),s.contracts[i]&&s.shards<1,'','god'+i);
  });
- button(view,'16:00 침식 진입',()=>G.enter(s),false,'lead','enter');
 }
 const mapSymbol={f:'보물',e:'정예',i:'얼음',b:'보스',c:'핵',r:'전원',d:'문',n:'적',m:'적',o:'적',t:'계단',s:'입구',j:'단말',q:'문',g:'문',v:'장치',h:'문','.':'·'};
 function visible(t){
@@ -136,13 +190,13 @@ $('save').onclick=()=>{
 };
 $('load').onclick=()=>{
  if(s.phase==='battle')return;
- try{const raw=JSON.parse(localStorage.getItem(STORE)), next=G.restore(raw);if(next){s=next;s.message=raw.version===1&&s.phase==='field'?'이전 저장을 불러와 넓어진 지도의 입구로 이동했습니다.':'저장을 불러왔습니다.';}else s.message='불러올 수 있는 저장이 없습니다.';}catch(e){s.message='저장 데이터를 불러오지 못했습니다.';}render();
+ try{const raw=JSON.parse(localStorage.getItem(STORE)), next=G.restore(raw);if(next){s=next;proposed=-1;s.message=raw.version===1&&s.phase==='field'?'이전 저장을 불러와 넓어진 지도의 입구로 이동했습니다.':'저장을 불러왔습니다.';}else s.message='불러올 수 있는 저장이 없습니다.';}catch(e){s.message='저장 데이터를 불러오지 못했습니다.';}render();
 };
-$('reset').onclick=()=>{if(confirm('현재 플레이를 처음부터 시작할까요? 마지막으로 저장한 데이터는 남습니다.')){s=G.fresh();target=0;render();}};
+$('reset').onclick=()=>{if(confirm('현재 플레이를 처음부터 시작할까요? 마지막으로 저장한 데이터는 남습니다.')){s=G.fresh();target=0;proposed=-1;guideOpen=false;render();}};
 document.addEventListener('keydown',e=>{
- if(s.phase!=='field'||e.ctrlKey||e.altKey||e.metaKey)return;
+ if(!['day','field'].includes(s.phase)||e.ctrlKey||e.altKey||e.metaKey)return;
  const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1],a:[-1,0],d:[1,0],w:[0,-1],s:[0,1]}[e.key]||null;
- if(dir){e.preventDefault();G.walk(s,...dir);render();}
- else if(e.key.toLowerCase()==='e'){e.preventDefault();if(!e.repeat)actNearby();render();}
+ if(dir){e.preventDefault();if(s.phase==='day')moveSchool(...dir);else G.walk(s,...dir);render();}
+ else if(e.key.toLowerCase()==='e'){e.preventDefault();if(!e.repeat){if(s.phase==='day')actSchool();else actNearby();}render();}
 });
 render();

@@ -43,12 +43,27 @@ function travel(mark,near=false){
  assert.fail('not reachable '+mark);
 }
 function interact(mark){const [x,y]=travel(mark,true);click('cell'+x+'_'+y);}
+const labels=()=>fixed.view.querySelectorAll('button').filter(x=>x.dataset.control).map(x=>x.dataset.control);
+function library(){
+ if(get().schoolX<2)key('d');
+ click('school-up');
+ assert.equal(G.localContact(get()),0);
+}
+function advanceDay(){click('enter');click('exit');click('next');}
 assert.match(fixed.status.textContent,/\(일\).*4 AP/);
-assert(find('bond1').disabled);
-click('bond0');assert(find('bond0').disabled);click('enter');click('exit');click('next');
-assert.match(fixed.status.textContent,/\(월\).*4 AP/);
-assert(!find('bond1').disabled);
-click('bond0');assert(get().party[0]);
+assert(!labels().includes('bond-confirm'));
+click('guide');assert(!labels().some(x=>/^bond/.test(x)));
+click('guide');
+click('school-talk');assert.equal(get().ap,4);assert(!get().greetedToday[0]);
+library();
+click('greet');assert(get().greetedToday[0]);assert.equal(get().ap,4);
+click('bond-propose');click('bond-cancel');assert.equal(get().ap,4);
+key('e');assert(labels().includes('bond-confirm'));
+click('school-down');assert(!labels().includes('bond-confirm'));assert.equal(get().ap,4);
+library();click('bond-propose');click('bond-confirm');assert.equal(get().ap,3);assert.equal(get().bonds[0],1);
+assert(!labels().includes('bond-confirm'));
+advanceDay();assert.match(fixed.status.textContent,/\(월\).*4 AP/);
+library();key('e');key('e');click('bond-confirm');assert(get().party[0]);
 fixed.save.onclick();click('enter');click('right');key('d');assert.equal(get().x,3);
 travel('i',true);key('e');assert(get().ice);assert.equal(get().minutes,970);
 interact('j');assert(get().relay);interact('v');assert(get().seal);
@@ -58,5 +73,5 @@ while(get().phase==='battle'&&last++<20)click('attack불');
 assert(get().boss);
 interact('c');assert(get().core);
 travel('t');assert(get().complete);
-fixed.load.onclick();assert.equal(get().phase,'day');assert.equal(get().ap,3);
-console.log('PASS '+(process.argv[2]?'standalone HTML / ':'')+'mock DOM: schedules → save → touch-button and keyboard movement → two gates → battle → stairs → reload');
+fixed.load.onclick();assert.equal(get().phase,'day');assert.equal(get().ap,3);assert.equal(G.schoolLocation(get()),'도서관');
+console.log('PASS '+(process.argv[2]?'standalone HTML / ':'')+'mock DOM: school route → free greeting → cancel/confirm local bond → save → touch and keyboard → two gates → battle → stairs → reload');

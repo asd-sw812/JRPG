@@ -19,14 +19,25 @@ static class Tests
         Check(Campaign.Names.Length == 9, "nine companions plus leader");
         Check(g.AvailableToday(0) && !g.AvailableToday(1), "Monday roster");
         Check(!g.Spend(SchoolAction.Social, 1) && g.AP == 4, "absent companion spends no AP");
+        Check(!g.Spend(SchoolAction.Social, 0) && !g.Greet(0) && g.AP == 4, "no remote meeting");
+        Go(g, Campaign.RoomX(0), Campaign.RoomY(0));
+        Check(g.AP == 4 && g.Minute == 720 && g.Pending == Encounter.None && g.Interact() && g.TalkingTo == 0 && g.AP == 4,
+            "daytime movement and greeting free");
         Check(g.Spend(SchoolAction.Social, 0) && !g.Spend(SchoolAction.Social, 0) && g.AP == 3, "one meeting per day");
         Check(g.Spend(SchoolAction.Train) && g.Spend(SchoolAction.Study) && g.AP == 0 && !g.Spend(SchoolAction.Study), "AP cap");
         Check(g.StartErosion() && g.Minute == 960, "erosion start");
         g.Leave(); g.NextDay(); g.Attend();
         Check(!g.AvailableToday(0) && g.AvailableToday(1), "Tuesday roster rotates");
+        Go(g, Campaign.RoomX(0), Campaign.RoomY(0));
+        Check(!g.Greet(0) && !g.Spend(SchoolAction.Social, 0) && g.AP == 4, "absent in same room Tuesday");
+        Go(g, Campaign.RoomX(1), Campaign.RoomY(1));
+        Check(g.Interact() && g.TalkingTo == 1 && g.AP == 4, "another companion at different fixed room");
+        Check(g.Move(1, 0) && g.TalkingTo == -1 && !g.Spend(SchoolAction.Social, 1), "moving ends conversation");
         g.StartErosion(); g.Leave(); g.NextDay(); g.Attend();
+        Go(g, Campaign.RoomX(0), Campaign.RoomY(0));
+        Check(g.Interact() && g.TalkingTo == 0 && g.AP == 4, "same room Wednesday");
         Check(g.Spend(SchoolAction.Social, 0) && g.Party[0], "Ember recruited at second available day");
-        Check(g.StartErosion(), "begin expedition");
+        Check(g.StartErosion() && g.X == 1 && g.Y == 3 && g.TalkingTo == -1, "begin expedition resets meeting");
         Check(g.Move(1, 0) && g.Move(1, 0) && g.Move(1, 0) && g.Pending == Encounter.Scout, "early ordinary battle");
         var scout = new Battle(g, g.Pending);
         Win(scout); g.Resolve(true);
@@ -114,6 +125,16 @@ static class Tests
         var full = new Campaign { Bonds = Enumerable.Repeat(2, 9).ToArray() };
         Check(full.ToggleParty(0) && full.ToggleParty(3) && full.ToggleParty(8) && !full.ToggleParty(1), "max four with leader");
         Check(new Battle(full, Encounter.Scout).Allies.Count == 4 && full.ToggleParty(8) && full.ToggleParty(1), "new roster enters battle");
+        var walk = new Campaign(); walk.Attend();
+        for (int i = 0; i < Campaign.CompanionCount; i++) Go(walk, Campaign.RoomX(i), Campaign.RoomY(i));
+        Check(walk.AP == 4 && walk.Minute == 720 && !walk.Inside && walk.Pending == Encounter.None, "all nine school hangouts reachable without encounters");
+        walk.StartErosion(); walk.Leave();
+        Check(!walk.Move(1,0) && !walk.Greet(0) && !walk.Spend(SchoolAction.Social, 0), "school closes at night");
+        var shortcut = new Campaign(); shortcut.Attend(); shortcut.Bonds[0] = 2; shortcut.ToggleParty(0); shortcut.StartErosion();
+        Go(shortcut, 6, 3);
+        Check(shortcut.Interact() && shortcut.IceOpen && !shortcut.SwitchOn, "fresh-floor companion route");
+        Go(shortcut, 11, 6);
+        Check(shortcut.Interact() && shortcut.RelayOn && !shortcut.SwitchOn && shortcut.Minute < 960 + 77, "shortcut saves time even on first visit");
         var old = new Campaign { Bonds = new[] { 2, 1, 0 }, ReserveXp = new[] { 11, 0, 0 },
             Party = new[] { true, false, false }, Jobs = new bool[3], LastSocialDay = null, BossDefeated = true };
         old.UpgradeSave();
@@ -140,7 +161,7 @@ static class Tests
             {
                 int xx = n.x + dx[i], yy = n.y + dy[i];
                 if (Campaign.Wall(xx, yy) || !seen.Add((xx, yy))) continue;
-                var o = g.ObjectAt(xx, yy);
+                var o = g.AtSchool ? Place.Nothing : g.ObjectAt(xx, yy);
                 if (o == Place.Ice || o == Place.Gate && !g.RelayOn || o == Place.Stairs && !g.CoreBroken) continue;
                 if ((xx != x || yy != y) && (o == Place.Scout || o == Place.Patrol || o == Place.Elite || o == Place.FloorBoss)) continue;
                 queue.Enqueue((xx, yy, n.steps + (char)('0' + i)));

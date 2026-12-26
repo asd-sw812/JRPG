@@ -11,7 +11,7 @@ namespace SchoolRpg
         private Campaign game = new Campaign();
         private Battle battle;
         private int enemyIndex, partIndex;
-        private bool resetConfirm;
+        private bool resetConfirm, showSchedule = true;
         private string saveMessage = "";
         private Transform map, ground, markers;
         private Camera viewCamera;
@@ -67,7 +67,7 @@ namespace SchoolRpg
                 {
                     if (rebuild)
                     {
-                        Color shade = !game.Inside ? new Color(.45f, .48f, .51f)
+                        Color shade = !game.Inside ? (x < 7 ? new Color(.43f, .50f, .55f) : x < 13 ? new Color(.39f, .52f, .48f) : new Color(.50f, .47f, .42f))
                             : x < 7 ? new Color(.26f, .22f, .33f)
                             : x < 13 ? new Color(.20f, .31f, .33f) : new Color(.33f, .21f, .26f);
                         Block(ground, x, z, -.12f, new Vector3(.98f, .18f, .98f), shade);
@@ -90,6 +90,15 @@ namespace SchoolRpg
                         default: c = new Color(.85f, .17f, .21f); break;
                     }
                     Block(markers, x, z, .28f, new Vector3(.64f, .6f, .64f), c);
+                }
+            if (game.AtSchool)
+                for (int i = 0; i < Campaign.CompanionCount; i++)
+                {
+                    bool here = game.AvailableToday(i);
+                    Block(markers, Campaign.RoomX(i), Campaign.RoomY(i), .10f,
+                        new Vector3(.75f, .17f, .75f), new Color(.30f, .42f, .48f));
+                    if (here) Block(markers, Campaign.RoomX(i), Campaign.RoomY(i), .5f,
+                        new Vector3(.43f, .85f, .43f), game.LastSocialDay[i] == game.Day ? Color.gray : Color.green);
                 }
             Block(markers, game.X, game.Y, .42f, new Vector3(.45f, .85f, .45f), Color.yellow);
         }
@@ -130,7 +139,7 @@ namespace SchoolRpg
         private void Key()
         {
             var evt = Event.current;
-            if (evt.type != EventType.KeyDown || !game.Inside || battle != null) return;
+            if (evt.type != EventType.KeyDown || !game.CanWalk || battle != null) return;
             bool used = true;
             switch (evt.keyCode)
             {
@@ -163,6 +172,23 @@ namespace SchoolRpg
             else LifePanel();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+            if (game.AtSchool && battle == null) SchoolLabels(scale);
+        }
+
+        private void SchoolLabels(float scale)
+        {
+            // Actual world positions, with one legible label per fixed room; not a second map.
+            var style = new GUIStyle(GUI.skin.box) { fontSize = 11, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+            for (int i = 0; i < Campaign.CompanionCount; i++)
+            {
+                Vector3 p = viewCamera.WorldToScreenPoint(new Vector3(Campaign.RoomX(i), .9f, Campaign.RoomY(i)));
+                if (p.z <= 0) continue;
+                bool present = game.AvailableToday(i);
+                string label = Campaign.Hangouts[i] + "\n" + (present ? Campaign.Names[i] : "Away");
+                GUI.color = present ? Color.white : new Color(.72f, .75f, .78f);
+                GUI.Box(new Rect(p.x / scale - 53, (Screen.height - p.y) / scale - 36, 106, 34), label, style);
+            }
+            GUI.color = Color.white;
         }
 
         private void Button(string title, Func<bool> execute)
@@ -171,8 +197,8 @@ namespace SchoolRpg
         {
             GUILayout.Label("WASD / arrows: move. E: interact next to a marker.");
             GUILayout.Label("Floor 1 / " + game.Zone + "   |   " + (Campaign.ErosionEnd - game.Minute) + " min left");
-            GUILayout.Label(!game.SwitchOn ? "Goal: restore the west classroom breaker."
-                : !game.RelayOn ? "Goal: activate the science-wing relay. Archive elite is optional."
+            GUILayout.Label(!game.SwitchOn && !game.IceOpen ? "Goal: restore west power or melt the emergency conduit ice."
+                : !game.RelayOn ? "Goal: activate the science-wing relay. Archive elite requires the west breaker."
                 : !game.BossDefeated ? "Goal: find the boss in the deep east wing."
                 : !game.CoreBroken ? "Goal: destroy the core where the boss fell." : "Goal: use the east stairs.");
             GUILayout.Label("Cream = breaker or relay   Cyan = ice   Orange = elite");
@@ -186,10 +212,37 @@ namespace SchoolRpg
             if (GUILayout.Button("Return early")) Change(() => { game.Leave(); return true; });
         }
 
+        private void SchoolPanel()
+        {
+            GUILayout.Label("Explore freely. Green = available student; gray = away / already met.");
+            GUILayout.Label("WASD / arrows to move. E to greet at a fixed hangout.");
+            GUILayout.BeginHorizontal();
+            Button("Left", () => game.Move(-1, 0)); Button("Up", () => game.Move(0, 1));
+            Button("Down", () => game.Move(0, -1)); Button("Right", () => game.Move(1, 0));
+            GUILayout.EndHorizontal();
+            GUI.enabled = game.NearbyCompanion >= 0;
+            Button("Greet (free)", game.Interact);
+            GUI.enabled = true;
+            int i = game.TalkingTo;
+            if (i >= 0 && game.NearCompanion(i))
+            {
+                GUILayout.Label(Campaign.Names[i] + " / " + Campaign.Hangouts[i] + " | Bond " + game.Bonds[i]);
+                GUI.enabled = game.CanSocialize(i);
+                Button("Spend time together [1 AP]", () => game.Spend(SchoolAction.Social, i));
+                GUI.enabled = true;
+                Button("Say goodbye", game.EndConversation);
+            }
+            GUILayout.Space(8);
+        }
+
         private void LifePanel()
         {
             if (game.Period == Period.Morning) Button(game.Weekend ? "Start weekend (free)" : "Attend class (free)", game.Attend);
-            if (game.Period == Period.School) Button("16:00 / Enter erosion", game.StartErosion);
+            if (game.Period == Period.School)
+            {
+                Button("16:00 / Gather at entrance and enter erosion", game.StartErosion);
+                SchoolPanel();
+            }
             if (game.Period == Period.Night) Button("Sleep / Next day", game.NextDay);
             if (game.Period == Period.School || game.Period == Period.Night)
             {
@@ -198,25 +251,25 @@ namespace SchoolRpg
                 Button("Train [2]", () => game.Spend(SchoolAction.Train));
                 if (game.Weekend) Button("Work [2]", () => game.Spend(SchoolAction.Work));
                 GUILayout.EndHorizontal();
-                GUILayout.Label("Party " + (1 + game.ActiveCount) + "/4 | Today: " +
-                    string.Join(", ", Campaign.Names.Where((_, i) => game.AvailableToday(i))));
+                GUILayout.Label("Party " + (1 + game.ActiveCount) + "/4 | " + (game.AtSchool ? "Today: " : "School closed. Day schedule: ") +
+                    string.Join(", ", Campaign.Names.Where((_, index) => game.AvailableToday(index))));
+                showSchedule = GUILayout.Toggle(showSchedule, "School schedule and party management");
                 for (int i = 0; i < Campaign.CompanionCount; i++)
                 {
                     int index = i;
-                    GUILayout.Label(Campaign.Names[i] + " / " + Campaign.Roles[i] + "   Bond " + game.Bonds[i] + "   " + game.Availability(i));
-                    GUILayout.BeginHorizontal();
-                    GUI.enabled = game.CanSocialize(i);
-                    Button("Meet [1 AP]", () => game.Spend(SchoolAction.Social, index));
-                    GUI.enabled = true;
+                    if (!showSchedule && game.Bonds[i] < Campaign.RecruitBond) continue;
+                    GUILayout.Label(Campaign.Names[i] + " / " + Campaign.Hangouts[i] + " | "
+                        + game.Availability(i) + " | Bond " + game.Bonds[i]);
                     if (game.Bonds[i] >= Campaign.RecruitBond)
                     {
+                        GUILayout.BeginHorizontal();
                         GUI.enabled = !game.Jobs[i] && (game.Party[i] || game.ActiveCount < Campaign.MaxActive);
                         Button(game.Party[i] ? "Bench" : "Bring", () => game.ToggleParty(index));
                         GUI.enabled = !game.Jobs[i];
                         if (!game.Party[i]) Button(game.Jobs[i] ? "On quest" : "Quest", () => game.Dispatch(index));
                         GUI.enabled = true;
+                        GUILayout.EndHorizontal();
                     }
-                    GUILayout.EndHorizontal();
                 }
             }
             GUILayout.Space(10);
